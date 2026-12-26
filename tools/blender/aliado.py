@@ -48,5 +48,5 @@ def castelo_aliado():
                     with m.em(0, -r - .02):
                         m.hera(.8, 2.4, 420)
             with m.em(z=h + t + .3):
-                m.flamula(.6, 1.05, .46)
+                m.flamula(.72, 1.3, .62)
     return vestir(m, "verde")

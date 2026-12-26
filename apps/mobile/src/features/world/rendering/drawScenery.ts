@@ -250,8 +250,8 @@ function drawRiverLayer(
 /** The sky on the water: short strokes, many faint and a few bright, in two calls. */
 function drawRipples(canvas: SkCanvas, points: readonly Placement[], tileSize: number): void {
   const layers = [
-    { color: '#a9c4bd', alpha: 0.14, width: 0.02, share: 0.7, salt: 41 },
-    { color: '#f3ead0', alpha: 0.32, width: 0.01, share: 0.16, salt: 51 },
+    { color: '#a9c4bd', alpha: 0.11, width: 0.018, share: 0.26, salt: 41 },
+    { color: '#f3ead0', alpha: 0.2, width: 0.01, share: 0.07, salt: 51 },
   ];
   for (const { color, alpha, width, share, salt } of layers) {
     const path = Skia.Path.Make();
@@ -260,7 +260,7 @@ function drawRipples(canvas: SkCanvas, points: readonly Placement[], tileSize: n
       const reach = 0.27 * (point.scale ?? 1);
       const x = point.x + (grainOf(point, salt + 1) * 2 - 1) * reach;
       const y = point.y + (grainOf(point, salt + 2) * 2 - 1) * reach;
-      const half = 0.04 + 0.12 * grainOf(point, salt + 3);
+      const half = 0.025 + 0.055 * grainOf(point, salt + 3);
       path.moveTo((x - half) * tileSize, y * tileSize);
       path.quadTo(
         x * tileSize,
@@ -310,35 +310,54 @@ function drawRoad(
   lay((point) => 1.22 + 0.3 * grainOf(point, 61), verge);
   lay((point) => 0.84 + 0.24 * grainOf(point, 62), paint);
 
+  // Where roads meet the wheels go every way, and the drive of a city is too short to be worn.
+  const cellOf = ({ x, y }: Placement) => Math.floor(y * 4) * 65536 + Math.floor(x * 4);
+  const crowd = new Map<number, number>();
+  for (const point of points) crowd.set(cellOf(point), (crowd.get(cellOf(point)) ?? 0) + 1);
+  const isWorn = (point: Placement) => (point.scale ?? 1) > 0.9 && crowd.get(cellOf(point))! < 5;
+  /** From 0 to 1, slowly along the road. */
+  const drift = (index: number, salt: number) => {
+    const near = points.slice(Math.max(0, index - 3), index + 4);
+    const mean = near.reduce((sum, point) => sum + grainOf(point, salt), 0) / near.length;
+    return Math.min(1, Math.max(0, 0.5 + 1.8 * (mean - 0.5)));
+  };
+
   const ruts = Skia.Path.Make();
-  const link = (from: Placement, to: Placement) => {
+  const link = (start: number, end: number) => {
+    const [from, to] = [points[start]!, points[end]!];
+    if (!isWorn(from) || !isWorn(to)) return;
     const [dx, dy] = [to.x - from.x, to.y - from.y];
     const length = Math.hypot(dx, dy);
     if (length < 0.01) return;
     // Both ways of walking the road, so that the ruts of two stretches meet on the same side.
     const turn = dy < 0 || (dy === 0 && dx < 0) ? -1 : 1;
     const [sideX, sideY] = [(-dy / length) * turn, (dx / length) * turn];
-    for (const side of [-0.054, 0.054]) {
-      const [a, b] = [
-        side + 0.03 * (grainOf(from, 63) - 0.5),
-        side + 0.03 * (grainOf(to, 63) - 0.5),
+    for (const side of [-1, 1]) {
+      // Each wheel leaves its own track, and loses it on hard ground.
+      const salt = side < 0 ? 63 : 65;
+      if (drift(start, salt) < 0.45) continue;
+      const [a, b] = [start, end].map((at) => side * (0.032 + 0.045 * drift(at, salt + 1))) as [
+        number,
+        number,
       ];
       ruts.moveTo((from.x + sideX * a) * tileSize, (from.y + sideY * a) * tileSize);
       ruts.lineTo((to.x + sideX * b) * tileSize, (to.y + sideY * b) * tileSize);
     }
   };
   // The stamps of a stretch follow one another. Where one ends, the next stretch starts beside it.
-  const ends: Placement[] = [];
+  const ends: number[] = [];
   points.forEach((point, index) => {
     const [before, after] = [points[index - 1], points[index + 1]];
     const follows = (other: Placement | undefined) =>
       other !== undefined && Math.hypot(other.x - point.x, other.y - point.y) < 0.13;
-    if (follows(after)) link(point, after!);
-    if (!follows(before) || !follows(after)) ends.push(point);
+    if (follows(after)) link(index, index + 1);
+    if (!follows(before) || !follows(after)) ends.push(index);
   });
-  ends.forEach((from, index) => {
-    for (const to of ends.slice(index + 1)) {
-      if (Math.hypot(to.x - from.x, to.y - from.y) < 0.13) link(from, to);
+  ends.forEach((start, index) => {
+    const from = points[start]!;
+    for (const end of ends.slice(index + 1)) {
+      const to = points[end]!;
+      if (Math.hypot(to.x - from.x, to.y - from.y) < 0.13) link(start, end);
     }
   });
   const ink = Skia.Paint();
@@ -347,8 +366,8 @@ function drawRoad(
   ink.setAntiAlias(true);
   ink.setColor(Skia.Color('#4a2f17'));
   for (const [width, alpha] of [
-    [0.07, 0.14],
-    [0.026, 0.2],
+    [0.07, 0.09],
+    [0.026, 0.13],
   ] as const) {
     ink.setStrokeWidth(width * tileSize);
     ink.setAlphaf(alpha);

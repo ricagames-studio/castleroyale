@@ -28,7 +28,7 @@ CORES = {                # cor do kit -> material do mapa; a telha e o pano muda
 }
 DONOS = {                # telhas da mais escura à mais clara, líquen, pano
     "azul": (((.018, .055, .17), (.032, .105, .32), (.050, .155, .43), (.040, .125, .36), (.105, .165, .27), (.105, .25, .53)), (.20, .25, .27), (.022, .085, .40)),
-    "verde": (((.014, .065, .038), (.026, .125, .070), (.044, .185, .100), (.034, .150, .080), (.095, .165, .105), (.085, .265, .145)), (.24, .27, .16), (.020, .20, .10)),
+    "verde": (((.030, .100, .092), (.050, .185, .165), (.075, .270, .235), (.060, .225, .195), (.150, .250, .220), (.140, .385, .335)), (.27, .36, .32), (.018, .36, .25)),
     "vermelho": (((.125, .026, .012), (.27, .052, .020), (.40, .086, .032), (.32, .066, .025), (.27, .125, .070), (.50, .140, .055)), (.33, .25, .16), (.42, .028, .018)),
 }
 COR.update(CORES.values())
@@ -116,7 +116,8 @@ def vestir(m, dono):
     # desbotadas: a cor de fábrica fazia o castelo parecer brinquedo ao lado da pedra velha
     f = .13 if dono == "verde" else .24          # o verde perde menos: desbotado, some na grama
     telhas = [tuple((1 - f) * q + f * cinza * k for q, k in zip(esc(x, 1.28), (1.12, 1., .84))) for x in telhas for cinza in (sum(x) / 2.2,)]
-    velho.pedra_velha("mapa_pedra", (1., .90, .71), (.62, .51, .37), (.17, .135, .095), .56, .27)
+    claro = dono == "verde"                      # o de aliado costuma ficar junto da mata: pedra mais clara, telha azulada
+    velho.pedra_velha("mapa_pedra", (1., .94, .79) if claro else (1., .90, .71), (.78, .69, .55) if claro else (.62, .51, .37), (.17, .135, .095), .56, .27)
     velho.pedra_velha("mapa_pe", (.44, .39, .31), (.27, .235, .185), (.085, .072, .055), .5, .2)
     velho.bloco_velho("mapa_bloco", c["mapa_bloco"])
     velho.bloco_velho("mapa_rochedo", c["mapa_rochedo"])
@@ -129,9 +130,9 @@ def vestir(m, dono):
     velho.telha_velha(f"mapa_telha_{dono}", telhas, .6, liquen)
     velho.bloco_velho(f"mapa_cume_{dono}", esc(telhas[1], .8))
     velho.pano_velho(f"mapa_pano_{dono}", pano)
-    _manchar("mapa_pedra", (.32, .25, .165), .68, .66)
+    _manchar("mapa_pedra", (.32, .25, .165), *((.40, .42) if claro else (.68, .66)))
     _manchar("mapa_bloco", (.36, .29, .195), .52, .45)
-    _manchar(f"mapa_telha_{dono}", (.085, .072, .052), .50, .50)
+    _manchar(f"mapa_telha_{dono}", (.085, .072, .052), *((.25, .28) if claro else (.50, .50)))
     troca = {k: v[0] for k, v in CORES.items()} | {"ardosia": f"mapa_telha_{dono}", "bloco_ardosia": f"mapa_cume_{dono}", "azul": f"mapa_pano_{dono}"}
     m.g = {troca.get(k, k): v for k, v in m.g.items()}
     return m

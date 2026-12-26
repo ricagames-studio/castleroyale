@@ -5,7 +5,8 @@ uso: blender -b --python-exit-code 1 -P historia.py -- ALVO ... --saida PASTA [-
      python3 historia.py cortes DESTINO SAIDA     (folha com os cortes do app, para conferir)
 ALVO: fallen-empire, misty-citadel, royal-guard, open-realm, gate ou tudo.
 
-O terreno é o de atlas.py (relevo, serra, rio, estrada e mata por campos). A câmera é própria: em perspectiva e baixa,
+A ruína (fallen-empire) e a forja (royal-guard) estão em historia_ruina.py. O campo, o rio e a mata vêm de atlas.py; a serra, a
+estrada e a flora de perto são daqui (Terreno, gastar, paisagem). A câmera é própria: em perspectiva e baixa,
 para haver horizonte. A profundidade vem de neblina no material, por distância e por altura, da cor do horizonte.
 """
 import argparse, datetime, hashlib, json, math, os, random, sys, time
@@ -16,30 +17,27 @@ import numpy as np
 AQUI = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(AQUI))
+sys.modules.setdefault("historia", sys.modules[__name__])       # historia_ruina.py importa daqui dentro das funções, sem segunda cópia
 import atlas
+from historia_ruina import CENAS_RUINA       # fallen-empire e royal-guard
 from atlas import Carimbo, Lugar, ruido, suave, um
 
 bpy = atlas.bpy
 if bpy:
-    from mathutils import Matrix, Vector, noise
+    from mathutils import Vector, noise
     import castelo
     import mapa
     import tecnologias as tec              # também carrega os módulos de predios/
-    from castelo import Malha, Nos, capim, esc
-    from predios import barracks, siege_workshop, watchtower
-    castelo.COR.update({
-        "hist_pedra": (.50, .42, .315), "hist_fuligem": (.135, .118, .105), "hist_carvao": (.030, .024, .021),
-        "hist_telha": (.030, .050, .095), "hist_cinza": (.125, .115, .110), "hist_lona": (.60, .47, .29),
-        "hist_tora": (.27, .145, .068), "hist_chamusco": (.29, .245, .195),
-        "hist_lamina": (.60, .65, .72), "hist_sulco": (.13, .15, .19), "hist_fio": (.86, .90, .96), "hist_couro": (.17, .070, .030), "hist_cordao": (.42, .24, .10),
-    })
-    castelo.TIPO.update({"hist_pedra": "bloco", "hist_fuligem": "bloco", "hist_carvao": "madeira", "hist_telha": "telha", "hist_cinza": "bloco",
-                         "hist_lona": "pano", "hist_tora": "madeira", "hist_chamusco": "bloco", "hist_lamina": "metal", "hist_fio": "metal", "hist_couro": "bloco", "hist_cordao": "pano"})
+    from castelo import Malha, Nos, esc
+    from predios import barracks, watchtower
+    castelo.COR["hist_carvao"], castelo.TIPO["hist_carvao"] = (.030, .024, .021), "madeira"
+    castelo.COR.update({"hist_capim": (.125, .178, .050), "hist_capim_seco": (.158, .182, .064)})       # mais claros que os do Mundo: de lado, o capim faz sombra em si mesmo
+    castelo.TIPO.update({"hist_capim": "folha", "hist_capim_seco": "folha"})
 
 INTRO, ENTRADA = (1640, 1720), (1640, 2360)
 TETO, TETO_TOTAL = 350_000, 1_600_000        # bytes, por arquivo e na soma
 ALVO = 316_000                               # o JPEG procura a maior qualidade abaixo disto
-FONTES = ("historia.py", "atlas.py", "mapa.py", "castelo.py", "aliado.py", "castelos_mapa.py", "tecnologias.py", "predios/barracks.py", "predios/siege_workshop.py", "predios/watchtower.py")
+FONTES = ("historia.py", "historia_ruina.py", "atlas.py", "mapa.py", "castelo.py", "aliado.py", "castelos_mapa.py", "tecnologias.py", "predios/barracks.py", "predios/watchtower.py")
 
 
 # ------------------------------------------------------------------ céu, neblina e fumaça
@@ -60,7 +58,7 @@ def ceu(sc, c):
     base = N.mistura(N.faixa(z, 0., c.get("topo_em", .42)), horizonte(N, d, c), c["topo"])
     if "disco" in c:
         perto = N.n("VectorMath", {"operation": "DOT_PRODUCT"}, i0=d, i1=tuple(Vector(c["brilho_em"]).normalized())).outputs["Value"]
-        base = N.mistura(N.faixa(perto, .99940, .99972), base, c["disco"])
+        base = N.mistura(N.faixa(perto, *c.get("disco_em", (.99940, .99972))), base, c["disco"])
     k = N.conta("ADD", N.conta("MAXIMUM", z, 0.), .16)
     q = N.n("CombineXYZ", i0=N.conta("DIVIDE", p.outputs[0], k), i1=N.conta("DIVIDE", p.outputs[1], k), i2=c.get("ceu_semente", 3.)).outputs[0]
     r = lambda e, dt, v=q: N.n("TexNoise", Vector=v, Scale=e, Detail=dt, Roughness=.56, Distortion=.35).outputs[0]
@@ -154,6 +152,13 @@ def chao(c, x, y):
     return float(c["lugar"].em(np.array([float(x)]), np.array([float(y)]))["z"][0])
 
 
+def liso(k, graus=34):
+    """Alisa o que é redondo e mantém viva a quina."""
+    k.me.shade_smooth()
+    k.me.set_sharp_from_angle(angle=math.radians(graus))
+    return k
+
+
 def lampada(sc, x, y, z, watts, cor=(1., .38, .09), raio=.5):
     ob = bpy.data.objects.new("lampada", bpy.data.lights.new("lampada", "POINT"))
     ob.data.energy, ob.data.color, ob.data.shadow_soft_size, ob.location = watts, cor, raio, (x, y, z)
@@ -197,435 +202,589 @@ def manchar(x, y, raio, cor, forca=1., solto=.5):
     N.t.links.new(N.mistura(N.faixa(f, 1.12, .82, 0., forca), alvo.links[0].from_socket, tom), alvo)
 
 
+class Terreno:
+    """O lugar de atlas.py com a serra refeita: picos largos gastos por chuva simulada, bancos de rocha e sulco de carroça na estrada."""
+
+    def __init__(self, L0, n=470):
+        self.L, self.L0 = Lugar({k: v for k, v in L0.items() if k != "serras"}), L0      # colina, rio e campo continuam de atlas.py
+        self.estradas, self.rios, self.picos = self.L.estradas, self.L.rios, []
+        R = random.Random(L0["semente"])
+        for p, altura, base, q in L0.get("serras", ()):
+            c = atlas.curva(p)
+            for i in range(q):
+                t = (i + R.uniform(.25, .75)) / q
+                x, y = c[int(t * (len(c) - 1))]
+                a = altura * (.62 + .38 * math.sin(math.pi * t)) * R.uniform(.62, 1.)
+                self.picos.append((x + R.gauss(0, base * .2), y + R.gauss(0, base * .24), a, max(a * L0.get("talude", .98), base * (.55 + .45 * a / altura))))
+        if not self.picos:
+            return
+        P = np.array(self.picos)
+        self.s = P[:, 2].max() / 11.         # a chuva de mapa.py foi acertada para montanhas de uns 11 de altura
+        m = P[:, 3].max() * 1.3
+        self.x0, self.y0 = P[:, 0].min() - m, P[:, 1].min() - m
+        lado = max(P[:, 0].max() + m - self.x0, P[:, 1].max() + m - self.y0)
+        self.d = lado / (n - 1)
+        x, y = np.meshgrid(self.x0 + np.arange(n) * self.d, self.y0 + np.arange(n) * self.d)
+        k, sem = 1 / (self.s * 6), L0["semente"]
+        dx, dy = (e + self.s * 1.9 * atlas.fractal(x * k, y * k, sem + q, 4) for e, q in ((x, 12), (y, 13)))
+        Z = np.zeros(x.shape)
+        for a, b, alt, base in self.picos:
+            q = np.clip(1 - np.hypot(dx - a, dy - b) / (base * 1.24), 0, 1)
+            Z = np.maximum(Z, alt * 1.06 * q ** 1.22)
+        Z = Z * (.74 + .62 * atlas.arestas(x * k * 1.3, y * k * 1.3, sem + 20, 4)) / self.s
+        Z, self.agua = mapa._erodir(Z, self.d / self.s, 14, .036, .04)
+        t = (Z + .012 * (x + .6 * y) / self.s * 6 + .8 * atlas.fractal(x * k * .8, y * k * .8, sem + 31, 3)) / 1.05
+        r = t - np.floor(t)
+        self.Z = np.maximum(0, Z + .42 * (np.clip((r - .5) / .3, 0, 1) - r) * np.clip(Z - .5, 0, 1)) * self.s
+
+    def em(self, x, y):
+        G, e = self.L.em(x, y), self.L0["estrada"]
+        G["trilho"] = np.minimum(np.min([np.full(x.shape, 1e3)] + [atlas.distancia(x, y, q)[0] for q in self.estradas], 0) / e, 9)
+        seco = suave(G["rio"], -.2, .8)
+        G["z"] = G["z"] - seco * (.07 * np.exp(-((G["trilho"] - .5) / .17) ** 2) + .05 * (1 - suave(G["trilho"], .8, 1.2)))
+        G["agua"] = np.zeros(x.shape)
+        if self.picos:
+            n = len(self.Z)
+            u, v = np.clip((x - self.x0) / self.d, 0, n - 1.001), np.clip((y - self.y0) / self.d, 0, n - 1.001)
+            i, j = u.astype(int), v.astype(int)
+            u, v = u - i, v - j
+            le = lambda A: (A[j, i] * (1 - u) + A[j, i + 1] * u) * (1 - v) + (A[j + 1, i] * (1 - u) + A[j + 1, i + 1] * u) * v
+            z, G["agua"] = le(self.Z), le(self.agua)
+            k = 1 / self.s
+            z = z + self.s * (.34 * atlas.fractal(x * k * 1.3, y * k * 1.3, 5, 5) + .34 * (atlas.arestas(x * k * 1.5, y * k * 1.5, 8, 4) - .3)) * np.clip(z * k, 0, 1)
+            G["serra"] = np.clip(z / (self.s * 11), 0, 1) ** .8
+            G["z"] = G["z"] * (1 - suave(z, 0, self.s)) + z
+        return G
+
+
+def gastar(L0, s):
+    """O que falta ao chão de atlas.py visto de perto: capim de umidade desigual, rocha em camadas e estrada com sulcos."""
+    mat = bpy.data.materials["relevo_atlas"]
+    N = Nos.__new__(Nos)
+    N.t = mat.node_tree
+    b = next(n for n in N.t.nodes if n.type == "BSDF_PRINCIPLED")
+    velha = b.inputs["Base Color"].links[0].from_socket
+    geo = N.n("NewGeometry")
+    pos = geo.outputs["Position"]
+    at = lambda nome: N.n("Attribute", {"attribute_name": nome}).outputs["Fac"]
+    r = lambda e, d=5., v=pos: N.n("TexNoise", Vector=v, Scale=e, Detail=d, Roughness=.62).outputs[0]
+    esticar = lambda v, *k: N.n("Mapping", i0=v, Scale=k).outputs[0]
+    vezes, mais = lambda a, b_: N.conta("MULTIPLY", a, b_), lambda a, b_: N.conta("ADD", a, b_)
+    meio = lambda v, k: vezes(N.conta("SUBTRACT", v, .5), k)
+
+    # campo: manchas largas de seca, baixadas úmidas, fios de capim e falhas de terra
+    fio = N.n("TexNoise", Vector=esticar(pos, 6., 2., 1.), Scale=1.2, Detail=5., Roughness=.7).outputs[0]
+    g = N.mistura(N.faixa(r(.05, 4.), .40, .64, .06, .52), velha, N.mistura(N.faixa(r(.7), .4, .65), (.112, .108, .036), (.190, .165, .072)))
+    g = N.mistura(N.faixa(r(.24, 5.), .50, .68, 0, .55), g, (.056, .080, .026))
+    g = N.mistura(N.faixa(fio, .52, .74, 0, .55), g, (.205, .195, .085))
+    g = N.mistura(N.faixa(fio, .46, .28, 0, .5), g, (.046, .060, .021))
+    terra = N.mistura(N.faixa(r(4.6), .38, .64), (.092, .064, .039), (.205, .152, .098))
+    g = N.mistura(vezes(N.faixa(r(.19), .575, .66), N.faixa(r(2.7), .36, .56, 0, .6)), g, terra)
+    c = N.mistura(N.conta("MAXIMUM", at("rocha"), at("areia")), g, velha)
+
+    # serra: camadas inclinadas, fendas, cascalho nos sulcos, capim onde é manso e neve em línguas
+    v = N.n("VectorMath", {"operation": "SCALE"}, i0=pos, Scale=1. / s).outputs[0]
+    z = N.n("SeparateXYZ", i0=v).outputs[2]
+    nx, _, nz = N.n("SeparateXYZ", i0=geo.outputs["Normal"]).outputs
+    agua = at("agua")
+    camada = N.n("TexNoise", Vector=esticar(v, .16, .20, 2.3), Scale=1.25, Detail=5., Roughness=.7, Distortion=.35).outputs[0]
+    fenda = N.n("TexVoronoi", {"feature": "DISTANCE_TO_EDGE"}, Vector=esticar(v, 1.6, 1.6, .6), Scale=1.1, Randomness=1.).outputs[0]
+    p = N.mistura(N.faixa(camada, .36, .62), (.062, .061, .062), (.225, .207, .182))
+    p = N.mistura(N.faixa(camada, .60, .68, 0, .7), p, (.165, .122, .082))
+    p = N.mistura(N.faixa(r(.6, 4., v), .45, .7, 0, .5), p, (.130, .133, .138))
+    p = N.mistura(N.faixa(r(4., 6., v), .50, .70, 0, .6), p, (.046, .043, .040))
+    p = N.mistura(N.faixa(fenda, .05, .0, 0, .5), p, (.030, .025, .021))
+    solto = vezes(N.faixa(agua, .42, .66), N.faixa(nz, .42, .62))
+    p = N.mistura(solto, p, N.mistura(N.faixa(r(7., 4., v), .4, .62), (.125, .112, .093), (.270, .243, .200)))
+    manso = mais(nz, meio(r(1.3, 5., v), .42))
+    alto = mais(z, meio(r(.8, 5., v), 3.4))
+    relva = N.mistura(N.faixa(r(1.1, 5., v), .4, .66), (.045, .058, .020), (.120, .112, .045))
+    p = N.mistura(vezes(N.faixa(manso, .55, .74), N.faixa(alto, 5.2, 2.2)), p, relva)
+    frio = mais(mais(z, meio(r(1., 5., v), 3.6)), mais(vezes(agua, 3.2), vezes(nx, 1.2)))
+    q = L0["neve"] / s
+    p = N.mistura(vezes(N.faixa(frio, q + 1.4, q + 2.4), N.faixa(manso, .36, .56)), p, L0.get("neve_cor", (.74, .77, .82)))
+    c = N.mistura(at("rocha"), c, p)
+
+    # estrada: dois sulcos úmidos, o meio com capim e a beira comida pelo campo
+    t = mais(at("trilho"), mais(meio(r(.55, 3.), .55), meio(r(3.4), .42)))
+    barro = N.mistura(N.faixa(r(1.1), .34, .66), (.160, .115, .072), (.310, .236, .152))
+    barro = N.mistura(N.faixa(r(6.5, 6.), .50, .72, 0, .6), barro, (.110, .080, .052))
+    cel = N.n("TexVoronoi", Vector=pos, Scale=2.6, Randomness=1.)
+    seixo = vezes(N.faixa(N.n("SeparateColor", i0=cel.outputs["Color"]).outputs[0], .74, .78), N.faixa(cel.outputs[0], .20, .13))
+    barro = N.mistura(vezes(seixo, .85), barro, (.270, .245, .205))
+    s_ = vezes(N.faixa(N.conta("ABSOLUTE", N.conta("SUBTRACT", mais(at("trilho"), meio(r(.8, 3.), .18)), .5)), .20, .07), N.faixa(r(.45, 3.), .32, .60, .15, .85))
+    barro = N.mistura(s_, barro, (.088, .063, .041))
+    barro = N.mistura(vezes(N.faixa(t, .26, .04), N.faixa(r(1.5), .42, .56, 0, .8)), barro, g)
+    pista = N.faixa(t, 1.16, .90)
+    c = N.mistura(pista, c, barro)
+    N.t.links.new(c, b.inputs["Base Color"])
+
+    h = mais(vezes(camada, 1.2), mais(vezes(N.faixa(fenda, 0., .12), .3), vezes(r(3.4, 6., v), .8)))
+    antes = b.inputs["Normal"].links[0].from_socket
+    baixo = N.n("Bump", Strength=.7, Distance=.16, Height=mais(vezes(fio, .8), mais(vezes(seixo, .5), r(2.2, 6.))), Normal=antes).outputs[0]
+    N.t.links.new(N.n("Bump", Strength=N.faixa(at("rocha"), 0., 1., 0., .85), Distance=.24 * s, Height=h, Normal=baixo).outputs[0], b.inputs["Normal"])
+
+
+def pintar_rio():
+    """Água com fundo: areia à vista na beira, verde-escura no meio, e o céu refletido em pequenas ondas da corrente."""
+    N = barracks.novo("agua_historia")
+    if not N:
+        return
+    pos = N.n("NewGeometry").outputs["Position"]
+    r = lambda e, d=4.: barracks.ruido(N, e, d, pos)
+    f = N.conta("ADD", N.n("Attribute", {"attribute_name": "fundo"}).outputs["Fac"], N.conta("MULTIPLY", N.conta("SUBTRACT", r(.35), .5), .35))
+    c = N.mistura(N.faixa(f, .02, .34), (.110, .088, .050), (.030, .062, .052))
+    c = N.mistura(N.faixa(f, .30, .85), c, (.008, .028, .032))
+    onda = N.conta("ADD", r(1.3, 5.), N.conta("MULTIPLY", r(.35, 2.), .8))
+    espuma = N.conta("MULTIPLY", N.faixa(f, .16, .02), N.faixa(r(2.2, 6.), .56, .70, 0, .45))
+    c = N.mistura(espuma, c, (.45, .44, .38))
+    N.n("OutputMaterial", i0=N.n("BsdfPrincipled", Base_Color=c, Roughness=.10, IOR=1.33, Normal=N.n("Bump", Strength=.22, Distance=.22, Height=onda).outputs[0]).outputs[0])
+
+
+def copada(m, h, r, mat):
+    """Árvore larga vista de perto: ramos à mostra e muitos punhados pequenos de folha, com vãos por onde passa o céu."""
+    R = m.r
+    m.viga("mapa_tronco", (0, 0, -.15), (.04 * h, 0, h * .34), .15 * r + .05)
+    for i in range(24):
+        a, k, t = i * 2.4 + R.uniform(-.5, .5), R.uniform(.15, 1.) ** .6, R.uniform(0, 1)
+        larga = r * math.sin(math.pi * (.16 + .74 * t)) ** .7
+        q = r * R.uniform(.19, .33)
+        c = (.04 * h + (larga - q * .7) * k * math.cos(a), (larga - q * .7) * k * math.sin(a), h * (.36 + .58 * t) + R.uniform(-.05, .05) * h)
+        if i % 3 == 0:
+            m.viga("mapa_tronco", (.04 * h, 0, h * R.uniform(.26, .40)), c, .04 * r + .015)
+        mapa._lobo(m, c, (q * 1.15, q * 1.15, q * .72), 110, .10 + .035 * r, mat, .16 * t - .04)
+
+
+def desbotar(nome, sat, valor=1.):
+    """Tira a cor de fábrica de um material sem mexer no desenho dele."""
+    mat = bpy.data.materials.get(nome)
+    if not mat:
+        return
+    N = Nos.__new__(Nos)
+    N.t = mat.node_tree
+    alvo = next(n for n in N.t.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"]
+    if alvo.links:
+        N.t.links.new(N.n("HueSaturation", Saturation=float(sat), Value=valor, Color=alvo.links[0].from_socket).outputs[0], alvo)
+
+
+class ObraMiuda(castelo.MalhaGasta if bpy else object):
+    """O kit do castelo do Mundo com telha e pedra no tamanho certo para uma vista de perto; a silhueta é a mesma."""
+
+    def telhas(self, mat, p0, p1, p2, p3, tw=.2, th=.26, esp=.045, forro="madeira", solto=.012):
+        super().telhas(mat, p0, p1, p2, p3, tw * .58, th * .58, esp * .72, forro, .022)
+
+    def saltos(self, w, z0, z1, mat="bloco", dens=1.2, livre=None):
+        R = self.r
+        for _ in range(int(w * (z1 - z0) * dens * 1.5)):
+            l = R.uniform(.12, .26)
+            x, z = R.uniform(-w / 2 + l / 2, w / 2 - l / 2), z0 + .105 * R.randrange(max(1, int((z1 - z0) / .105)))
+            if not (livre and livre(x, z)):
+                self.caixa(mat, (x, 0, z), (l, R.uniform(.02, .055), .098), .014)
+
+
+def castelo_de_perto(tipo):
+    """O castelo do Mundo com fiadas e telhas menores: nas do mapa, feitas para 110 px, cada bloco teria mais de um metro."""
+    import aliado, castelos_mapa
+    barracks.pedra_velha("mapa_pedra", (.86, .76, .59), (.50, .415, .305), (.135, .108, .078), .30, .135)
+    barracks.pedra_velha("mapa_pe", (.40, .35, .28), (.225, .195, .155), (.072, .060, .046), .34, .15)
+    antes = castelos_mapa.MalhaGasta, aliado.MalhaGasta
+    castelos_mapa.MalhaGasta = aliado.MalhaGasta = ObraMiuda
+    try:
+        return mapa.PECAS[f"map_castle_{tipo}"]["modelo"]()
+    finally:
+        castelos_mapa.MalhaGasta, aliado.MalhaGasta = antes
+
+
 def paisagem(c):
     """Terreno, água, castelos, mata e capim no campo de visão, com a malha mais fina perto da câmera."""
     L0 = dict(copa=2., predio=1., estrada=1.2, neve=99, castelos=[], semente=5) | c["terreno"]
-    L, (cx, cy, _) = Lugar(L0), c["camera"]
+    L, (cx, cy, _) = Terreno(L0), c["camera"]
     abre = math.tan(math.radians(c["fov"] / 2)) * 1.25
     perto, longe = c["alcance"]
-    d = np.geomspace(perto, longe, 760)[:, None]
-    u = np.linspace(-1, 1, 640)[None]
+    d = np.geomspace(perto, longe, 860)[:, None]
+    u = np.linspace(-1, 1, 760)[None]
     x, y = cx + u * (d * abre + 5), cy + d + 0 * u
     G = L.em(x, y)
     atlas.pintar_chao(False)
-    atlas.pintar_agua(False)
     e = L0["estrada"]
-    campos = {"colina": suave(G["colina"], -.06, .14), "mata": suave(G["mata"], -.08, .1), "rocha": suave(G["serra"], .06, .30),
-              "neve": suave(G["z"] + 46 * atlas.fractal(x * .016, y * .016, 77, 5) + 14 * ruido(x * .11, y * .11, 78), L0["neve"] - 6, L0["neve"] + 10) * suave(G["z"], L0["neve"] * .28, L0["neve"] * .62), "areia": 1 - suave(G["beira"], .25, 1.9),
-              "estrada": (1 - suave(G["estrada"], e * .7, e * 1.3)) * suave(G["rio"], -.2, .3)}
+    gastar(L0, getattr(L, "s", 1.))
+    longe_ = np.zeros(x.shape)
+    campos = {"colina": suave(G["colina"], -.06, .14), "mata": suave(G["mata"], -.08, .1), "rocha": suave(G["serra"], .015, .09), "neve": longe_, "estrada": longe_,
+              "areia": 1 - suave(G["beira"], .25, 1.9), "trilho": np.where(G["rio"] > .2, G["trilho"], 9), "agua": G["agua"]}
     for q in L0.get("manchas", ()):
         manchar(*q)
     atlas.grade("chao", "relevo_atlas", x, y, G["z"], campos)
     if L0.get("rios"):
-        atlas.grade("agua", "agua_atlas", x, y, np.full(x.shape, atlas.NIVEL), {"fundo": .05 * suave(-G["rio"], .3, 1.4)})
+        pintar_rio()
+        atlas.grade("agua", "agua_historia", x, y, np.full(x.shape, atlas.NIVEL), {"fundo": suave(-G["rio"], .0, 2.4)})
     feitos = {}
     for (tipo, a, b), giro in zip(L0["castelos"], L0.get("giros", [-45] * 9)):
         if tipo in ("clareira",):
             continue
         if tipo not in feitos:
-            feitos[tipo] = Carimbo(mapa.PECAS[f"map_castle_{tipo}"]["modelo"](), tipo)
-        feitos[tipo].em(a, b, .16, giro, L0["predio"])
+            feitos[tipo] = Carimbo(castelo_de_perto(tipo), tipo)
+        feitos[tipo].em(a, b, .16, giro, L0["predio"] * L0.get("porte", {}).get(tipo, 1.))
+    for q in ("mapa_telha_azul", "mapa_cume_azul", "mapa_pano_azul"):          # de perto e ao sol, o azul do mapa volta a parecer de fábrica
+        desbotar(q, c.get("azul", .62))
     vaos = atlas.pontes(L0, L, mapa)
 
-    # mata: o miolo da copa evita que o céu claro passe entre as folhas, como em reino.py
+    # mata: as árvores do Mundo, em alturas e larguras desiguais
     k, S, R = L0.get("arvore", 1.), np.random.default_rng(L0["semente"]), random.Random(L0["semente"])
-    perfil = lambda t: .84 * math.sin(min(1, t * 2.6 + .28) * math.pi / 2) * (1 - t) ** .62 * 1.12
-    T = [i / 14 for i in range(15)]
+    pinhos = [um(lambda m: mapa.conifera(m, 0, 0, h_, r_), 50 + i, f"pinho{i}") for i, (h_, r_) in enumerate(((3.5, 1.), (4.4, 1.15), (5.4, 1.25), (4.0, 1.1), (6.1, 1.3), (4.8, 1.)))]
+    copas = [um(lambda m: copada(m, h_, r_, mat), 60 + i, f"copa{i}") for i, (h_, r_, mat) in enumerate(((2.7, 1.2, "mapa_copa_verde"), (3.1, 1.4, "mapa_copa_oliva"), (3.7, 1.5, "mapa_copa_salgueiro"), (2.8, 1.45, "mapa_copa_oliva"), (3.3, 1.2, "mapa_copa_clara"), (4., 1.6, "mapa_copa_verde")))]
+    secas = [um(lambda m: mapa.tronco_seco(m, 0, 0, h_), 65 + i, f"seca{i}") for i, h_ in enumerate((3.4, 2.6))]
+    moitas = [um(lambda m: mapa.arbusto(m, 0, 0, .5), 70 + i, f"moita{i}") for i in range(5)]
+    pedra = [liso(um(lambda m: mapa._pedras(m, 6, .1, 1.1, (.2, 1.)), 80 + i, f"pedra{i}"), 50) for i in range(5)]
 
-    def pinho(m, h_, r_):
-        m.cipreste(0, 0, h_, r_)
-        for t, q in zip(T, T[1:]):
-            m.cil("folha_escura_miolo", (0, 0, .12 + h_ * t), max(.02, r_ * perfil(t)), max(.02, r_ * perfil(q)), h_ * (q - t), 12)
-    pinhos = [um(lambda m: pinho(m, h_, r_), 50 + i, f"pinho{i}") for i, (h_, r_) in enumerate(((3.4, .95), (4.2, 1.05), (5., 1.1), (3.8, .85)))]
-    copas = [um(lambda m: m.arvore(0, 0, h_, r_), 60 + i, f"copa{i}") for i, (h_, r_) in enumerate(((2.6, 1.05), (3., 1.2), (3.5, 1.3), (2.8, 1.25)))]
-    moitas = [um(lambda m: m.arbusto(0, 0, .45, q), 70 + i, f"moita{i}") for i, q in enumerate(("folha", "folha_escura", "folha"))]
-    pedra = [um(lambda m: mapa._pedras(m, 5, .1, 1.1, (.35, .95)), 80 + i, f"pedra{i}") for i in range(3)]
-    tufos = [um(lambda m: capim(m, 1.6, 9), 90 + i, f"tufo{i}") for i in range(4)]
+    def touceiras(m):
+        for _ in range(9):
+            x, y, alto = m.r.gauss(0, .55), m.r.gauss(0, .55), m.r.uniform(.12, .34)
+            seco = m.r.random() < .45
+            for _ in range(m.r.randint(9, 18)):
+                a, h, u, v = m.r.gauss(-.3, 1.1), alto * m.r.uniform(.5, 1.2), x + m.r.gauss(0, .10), y + m.r.gauss(0, .10)
+                dx, dy = math.cos(a), math.sin(a)
+                m.faces("hist_capim_seco" if seco else "hist_capim", [(u - dy * .016, v + dx * .016, 0), (u + dy * .016, v - dx * .016, 0), (u + dx * h * .22, v + dy * h * .22, h * .65), (u + dx * h * .6, v + dy * h * .6, h)], [(0, 1, 2), (2, 1, 3)])
+    tufos = [um(touceiras, 90 + i, f"tufo{i}") for i in range(7)]
+    torta = lambda q: (q * R.uniform(.82, 1.15), q * R.uniform(.82, 1.15), q * R.uniform(.82, 1.25))
     fundo = L0.get("mata_ate", 220)
-    p = L0["copa"] * .86
+    p = L0["copa"] * .80
     meia = abre * fundo + 8
     gx, gy = np.meshgrid(np.arange(cx - meia, cx + meia, p), np.arange(cy + perto, cy + fundo, p * 1.08))
-    gx, gy = (gx + S.uniform(-.42, .42, gx.shape) * p).ravel(), (gy + S.uniform(-.42, .42, gy.shape) * p).ravel()
+    gx, gy = (gx + S.uniform(-.48, .48, gx.shape) * p).ravel(), (gy + S.uniform(-.48, .48, gy.shape) * p).ravel()
     ve = np.abs(gx - cx) < (gy - cy) * abre + 6
     gx, gy = gx[ve], gy[ve]
     fora = lambda a, b: np.min([np.full(a.shape, 99.)] + [np.hypot(a - i, b - j) for i, j in vaos], 0) > 5.5 * e
     livre = lambda g: (g["beira"] > .9) & (g["estrada"] > e + .9 * k) & (g["castelo"] > L0.get("clareira", 4.1)) & (g["z"] > -.1)
     g = L.em(gx, gy)
     tipo = ruido(gx * .09, gy * .09, L0["semente"] + 60) + 1.6 * suave(g["serra"], 0, .2) + L0.get("pinhal", 0.)
-    pe = (g["serra"] > .03) & (g["serra"] < L0.get("subida", .36)) & (S.random(gx.shape) < .6)
-    cheio = livre(g) & fora(gx, gy) & (((g["mata"] > 0) & (g["serra"] < .3)) | pe)
+    clarao = ruido(gx * .12, gy * .12, L0["semente"] + 61) < .34          # a mata tem falhas
+    pe = (g["serra"] > .03) & (g["serra"] < L0.get("subida", .36)) & (S.random(gx.shape) < .62 * (1 - g["serra"] / L0.get("subida", .36)) + .1)
+    cheio = livre(g) & fora(gx, gy) & (((g["mata"] > 0) & (g["serra"] < .3) & clarao) | pe)
     for a, b, zz, q in zip(gx[cheio], gy[cheio], g["z"][cheio] - 1.1 * suave(g["serra"][cheio], .05, .3), tipo[cheio]):      # na encosta o tronco entra na rocha
-        (R.choice(pinhos) if q + R.gauss(0, .16) > .12 else R.choice(copas)).em(a, b, zz - .15, R.uniform(0, 360), k * R.uniform(.78, 1.2))
+        (R.choice(secas) if R.random() < .025 else R.choice(pinhos) if q + R.gauss(0, .16) > .12 else R.choice(copas)).em(a, b, zz - .15, R.uniform(0, 360), torta(k * R.uniform(.62, 1.24)))
 
     def espalhar(n, ate, grupo, onde, faz, solto=1.5):
         b = cy + perto + (ate - perto) * S.uniform(0, 1, n) ** .6
         a = cx + S.uniform(-1, 1, n) * ((b - cy) * abre + 3)
         a, b = np.repeat(a, grupo) + S.normal(0, solto, n * grupo), np.repeat(b, grupo) + S.normal(0, solto, n * grupo)
-        q = L.em(a, b)
+        q = L.em(a, b) | {"x": a, "y": b}
         for i in np.flatnonzero(livre(q) & fora(a, b) & onde(q)):
             faz(a[i], b[i], q["z"][i])
     aberto = lambda q: (q["mata"] < -.02) & (q["serra"] < .02)
-    espalhar(L0.get("soltas", 60), fundo, 2, aberto, lambda a, b, zz: R.choice(pinhos if L0.get("pinhal", 0) > .3 else copas + copas + pinhos[:1]).em(a, b, zz - .1, R.uniform(0, 360), k * R.uniform(.6, .95)))
-    espalhar(L0.get("moitas", 70), fundo * .6, 2, lambda q: q["serra"] < .05, lambda a, b, zz: R.choice(moitas).em(a, b, zz - .05, R.uniform(0, 360), k * R.uniform(.6, 1.2)))
-    espalhar(L0.get("pedras", 50), fundo * .5, 1, lambda q: q["serra"] < .3, lambda a, b, zz: R.choice(pedra).em(a, b, zz - .05, R.uniform(0, 360), k * R.uniform(.5, 1.1)))
+    espalhar(L0.get("soltas", 60), fundo, 2, aberto, lambda a, b, zz: R.choice(pinhos if L0.get("pinhal", 0) > .3 else copas + copas + pinhos[:1]).em(a, b, zz - .1, R.uniform(0, 360), torta(k * R.uniform(.6, 1.))))
+    espalhar(L0.get("moitas", 70), fundo * .6, 3, lambda q: q["serra"] < .05, lambda a, b, zz: R.choice(moitas).em(a, b, zz - .05, R.uniform(0, 360), torta(k * R.uniform(.5, 1.3))))
+    if L0.get("moitas", 70):                 # a mata termina em moita, não em parede de troncos
+        espalhar(900, fundo * .7, 1, lambda q: np.abs(q["mata"]) < .12, lambda a, b, zz: R.choice(moitas).em(a, b, zz - .08, R.uniform(0, 360), torta(k * R.uniform(.8, 1.8))))
+    espalhar(L0.get("pedras", 50), fundo * .5, 1, lambda q: q["serra"] < .3, lambda a, b, zz: R.choice(pedra).em(a, b, zz - .1, R.uniform(0, 360), torta(k * R.uniform(.35, .95))))
     ate = L0.get("capim_ate", 70)
-    espalhar(L0.get("tufos", 2600), ate, 1, lambda q: (q["serra"] < .1) & (q["beira"] > 1.8) & (q["estrada"] > e + .7), lambda a, b, zz: R.choice(tufos).em(a, b, zz, R.uniform(0, 360), R.uniform(1.3, 1.9)), .3)
+    pisado = [(q[0], q[1], q[2] * .82) for q in L0.get("manchas", ()) if q[2] < 12]
+    inteiro = lambda q: np.min([np.full(q["x"].shape, 9.)] + [np.hypot(q["x"] - a, q["y"] - b) - r_ for a, b, r_ in pisado], 0) > 0
+    espalhar(int(L0.get("tufos", 2600) * 1.5), ate, 2, lambda q: (q["serra"] < .1) & (q["beira"] > 1.6) & (q["estrada"] > e * 1.02) & inteiro(q), lambda a, b, zz: R.choice(tufos).em(a, b, zz - .02, R.uniform(0, 360), torta(R.uniform(.55, 1.15))), .8)
     c["lugar"] = L
     print(f"arvores={int(cheio.sum())} objetos={len(bpy.data.objects)}", flush=True)
 
 
-# ------------------------------------------------------------------ 1. o império em ruínas
-def alvenaria(m, L, t, altura, vaos=(), dz=.24, bw=.44, queima=.0):
-    """Parede de blocos soltos em X, de 0 a L, até a linha altura(x). vaos = (x, largura, z0, z1), com verga em arco."""
-    R, abaixo = m.r, []
-    alto = max(altura(L * i / 40) for i in range(41))
-    for i in range(int(alto / dz) + 1):
-        z, x, fiada = i * dz, -bw * (.5 if i % 2 else 0), []
-        while x < L - .01:
-            a, b = max(0, x), min(L, x + bw)
-            x += bw
-            if b - a < .05:
-                continue
-            meio = (a + b) / 2
-            topo = altura(meio)
-            if z + dz * .7 > topo + R.uniform(-.09, .09):
-                continue
-            cortado = False
-            for vx, vw, z0, z1 in vaos:
-                ar = max(0., (z + dz * .5 - (z1 - vw / 2)) / (vw / 2))
-                meia = vw / 2 * math.sqrt(max(0, 1 - ar * ar))
-                if z + dz * .5 > z0 and meia > 0 and b > vx - meia and a < vx + meia:
-                    a, b = (a, vx - meia) if meio < vx else (vx + meia, b)
-                    cortado = b - a < .06
-            if cortado:
-                continue
-            meio = (a + b) / 2
-            verga = any(abs(meio - vx) < vw / 2 + .3 and z1 - vw / 2 - .1 < z < z1 + .3 for vx, vw, z0, z1 in vaos)
-            if i and not verga and not any(p - .02 <= meio <= q + .02 for p, q in abaixo):       # nada fica no ar
-                continue
-            fiada.append((a, b))
-            m.caixa(chamuscada(m, ((a + b) / 2, 0, z), queima + .32 * max(0, 1 - (topo - z) / 1.2)), ((a + b) / 2, R.uniform(-.012, .012), z), (b - a, t, dz), .026, torto=.3)
-        abaixo = fiada
+# ------------------------------------------------------------------ a paliçada na névoa
+def _la(nome, cor, trama=70., desgaste=.55):
+    """Lã, couro ou pele de perto: desbota nas dobras altas, suja embaixo, sem a sombra larga dos prédios."""
+    N = barracks.novo(nome)
+    if not N:
+        return
+    p = N.n("TexCoord").outputs["Object"]
+    r = lambda e, d=4.: barracks.ruido(N, e, d, p)
+    c = N.mistura(N.faixa(r(5.), .36, .66), esc(cor, .62), esc(cor, 1.32))
+    c = N.mistura(N.faixa(r(13., 5.), .52, .70, 0, desgaste), c, esc(cor, .48))
+    c = N.mistura(N.faixa(N.n("SeparateXYZ", i0=p).outputs[2], .55, .05, 0, desgaste), c, (.075, .055, .038))
+    N.n("OutputMaterial", i0=N.n("BsdfPrincipled", Base_Color=c, Roughness=.95, Normal=N.n("Bump", Strength=.3, Distance=.01, Height=r(trama, 2.)).outputs[0]).outputs[0])
 
 
-def chamuscada(m, p, queima):
-    """Cor do bloco: a fuligem vem em manchas, não salteada."""
-    q = noise.noise(m.M @ Vector(p) * .55) + m.r.uniform(-.06, .06)
-    return "hist_fuligem" if q > .52 - queima else "hist_chamusco" if q > .28 - queima else "hist_pedra" if m.r.random() < .75 else "bloco"
+def _materiais_do_acampamento():
+    """Tora com casca, tábua cinza de chuva, colmo com musgo e lona encardida, no lugar das cores de fábrica do kit."""
+    barracks.envelhecer()
+    barracks.pano_velho("azul", (.030, .075, .21))
+    barracks.pano_velho("ouro_pano", (.46, .31, .10))
+    barracks.madeira_velha("tabua", (.155, .092, .050), (.215, .190, .155))
+    barracks.madeira_velha("hist_tora", (.150, .092, .052), (.200, .178, .145))
+    barracks.madeira_velha("hist_lavrada", (.285, .190, .105), (.250, .220, .172))
+    for nome, cor in (("hist_la_crua", (.32, .27, .195)), ("hist_la_parda", (.150, .098, .060)), ("hist_la_azul", (.072, .092, .120)), ("hist_la_ruiva", (.165, .066, .042)),
+                      ("hist_la_verde", (.092, .096, .056)), ("hist_la_escura", (.060, .050, .043)), ("hist_bota", (.055, .034, .021)), ("hist_cabelo", (.050, .030, .018)), ("hist_grisalho", (.23, .21, .185))):
+        _la(nome, cor)
+    _la("palha", (.27, .215, .125), 40.)
+    _la("hist_corda", (.150, .108, .064), 30.)
+    _la("hist_remendo", (.250, .195, .125))
+    _la("hist_pele", (.43, .255, .170), 30., .12)
+
+    N = barracks.novo("hist_casca")              # casca fendida, lascas claras onde caiu, musgo do lado da sombra
+    if N:
+        pos, tom = N.n("NewGeometry").outputs["Position"], N.n("Attribute", {"attribute_name": "tom"}).outputs["Fac"]
+        r = lambda e, d=5.: barracks.ruido(N, e, d)
+        fenda = barracks.ruido(N, 1.5, 5., N.n("Mapping", i0=pos, Scale=(5.5, 5.5, .8)).outputs[0])
+        c = N.mistura(tom, (.118, .080, .052), (.265, .198, .134))
+        c = N.mistura(N.faixa(r(.9), .42, .66, 0, .65), c, (.190, .172, .145))
+        c = N.mistura(N.faixa(fenda, .50, .60, 0, .85), c, (.030, .021, .015))
+        c = N.mistura(N.conta("MULTIPLY", N.faixa(r(1.3), .585, .63), N.faixa(tom, .35, .75)), c, (.270, .185, .108))
+        pe = N.conta("ADD", N.faixa(barracks.altura(N), 1.5, .1, 0., .30), r(1.7))
+        c = N.mistura(N.faixa(pe, .60, .78, 0, .8), c, (.062, .075, .026))
+        barracks.fechar(N, c, .92, N.conta("SUBTRACT", r(9.), N.faixa(fenda, .48, .60)), .8)
+    N = barracks.novo("colmo")
+    if N:
+        fio = N.n("TexNoise", Vector=N.n("Mapping", i0=N.n("UVMap").outputs[0], Scale=(26., 2.5, 1.)).outputs[0], Scale=1.6, Detail=3.).outputs[0]
+        r = lambda e, d=4.: barracks.ruido(N, e, d)
+        c = N.mistura(N.n("Attribute", {"attribute_name": "tom"}).outputs["Fac"], (.120, .094, .062), (.330, .262, .168))
+        c = N.mistura(N.faixa(r(.55), .38, .64, 0, .8), c, (.200, .180, .148))
+        c = N.mistura(N.faixa(fio, .45, .65, 0, .6), c, (.075, .056, .036))
+        c = N.mistura(N.faixa(barracks.escorrido(N, 2.4, .4), .50, .68, 0, .6), c, (.085, .070, .050))
+        c = N.mistura(N.conta("MULTIPLY", N.faixa(r(.7, 5.), .52, .64), N.faixa(r(4.), .40, .60, 0, .9)), c, (.072, .090, .026))
+        barracks.fechar(N, c, .95, fio, .6)
+    N = barracks.novo("hist_lona")
+    if N:
+        p = N.n("TexCoord").outputs["Object"]
+        r = lambda e, d=5.: barracks.ruido(N, e, d, p)
+        c = N.mistura(N.faixa(r(1.6), .36, .66), (.300, .238, .155), (.470, .392, .275))
+        c = N.mistura(N.faixa(r(3.4), .54, .66, 0, .55), c, (.190, .145, .092))
+        c = N.mistura(N.faixa(barracks.escorrido(N, 5., .5, p), .50, .68, 0, .6), c, (.165, .132, .090))
+        barro = N.conta("ADD", N.faixa(N.n("SeparateXYZ", i0=p).outputs[2], .55, .0, 0., .5), N.conta("MULTIPLY", r(4.), .6))
+        c = N.mistura(N.faixa(barro, .42, .72, 0, .9), c, (.105, .078, .050))
+        N.n("OutputMaterial", i0=N.n("BsdfPrincipled", Base_Color=c, Roughness=.95, Normal=N.n("Bump", Strength=.35, Distance=.03, Height=r(9.)).outputs[0]).outputs[0])
 
 
-def alvenaria_r(m, r, t, altura, dz=.24, queima=0.):
-    n = max(8, round(2 * math.pi * r / .42))
-    for i in range(int(max(altura(q * 10) for q in range(36)) / dz) + 1):
+def casca(m, mat, A, n=14, amassa=0., pregas=0, funda=.085, tom=.5, em_pe=False):
+    """Superfície por anéis. A = (centro, raio x, raio y); os anéis seguem o eixo da peça, ou ficam deitados se em_pe."""
+    C = [Vector(a[0]) for a in A]
+    fase, V = m.r.uniform(0, 99), []
+    for i, (c, (_, rx, ry)) in enumerate(zip(C, A)):
+        if em_pe:
+            u, v = Vector((1, 0, 0)), Vector((0, 1, 0))
+        else:
+            t = (C[min(i + 1, len(C) - 1)] - C[max(i - 1, 0)]).normalized()
+            u = Vector((0, 1, 0)).cross(t)
+            u = u.normalized() if u.length > .05 else Vector((1, 0, 0))
+            v = t.cross(u)
         for j in range(n):
-            g = 360 * (j + (.5 if i % 2 else 0)) / n
-            topo = altura(g % 360)
-            if i * dz + dz * .7 > topo + m.r.uniform(-.12, .12):
-                continue
-            with m.em(rot=g):
-                m.caixa(chamuscada(m, (r, 0, i * dz), queima + .32 * max(0, 1 - (topo - i * dz) / 1.)), (r - t / 2, 0, i * dz), (t, 2 * math.pi * r / n * 1.03, dz), .028)
+            a = 2 * math.pi * j / n
+            k = 1 + amassa * noise.noise(Vector((math.cos(a) * 1.6 + fase, math.sin(a) * 1.6, i * .8)))
+            k += pregas and funda * i / len(A) * math.sin(pregas * a + fase + .4 * i)
+            V.append(tuple(c + u * rx * k * math.cos(a) + v * ry * k * math.sin(a)))
+    F = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(len(A) - 1) for j in range(n)]
+    m.faces(mat, V, F + [tuple(range(n - 1, -1, -1)), tuple((len(A) - 1) * n + j for j in range(n))], tom=tom)
 
 
-def entulho(m, x, y, raio, n, alto=.5, telha=.15):
-    """Monte de blocos, telhas e vigas queimadas."""
+def rolico(m, mat, a, b, r, r2=None, n=10, torto=.35):
+    """Pau roliço, com nós e barriga, entre dois pontos."""
+    a, b, r2, R = Vector(a), Vector(b), r2 or r * .86, m.r
+    k = max(3, round((b - a).length / .5))
+    P = [(a.lerp(b, i / k) + Vector([R.uniform(-1, 1) * r * torto * (0 < i < k) for _ in range(3)]), *[(r + (r2 - r) * i / k) * R.uniform(.92, 1.08)] * 2) for i in range(k + 1)]
+    casca(m, mat, P, n, .22, tom=R.random())
+
+
+def estaca(m, x, y, h, r, cai=(0, 0)):
+    """Tora da paliçada: fora de prumo, com casca e a ponta aberta a machado."""
     R = m.r
-    for _ in range(n):
-        d, a = raio * abs(R.gauss(0, .5)), R.uniform(0, 6.283)
-        q = R.uniform(.14, .42)
-        z = max(0, alto * (1 - d / raio)) * R.uniform(.3, 1.)
-        mat = R.choice(("bloco", "hist_pedra", "hist_fuligem", "hist_fuligem")) if R.random() > telha else R.choice(("ardosia", "hist_telha"))
-        with tec.pose(m, x + d * math.cos(a), y + d * math.sin(a), z - .05, R.uniform(-28, 28), R.uniform(-28, 28), R.uniform(0, 360)):
-            m.caixa(mat, (0, 0, 0), (q, q * R.uniform(.6, 1.), q * R.uniform(.5, .8) if mat[0] in "bh" and mat != "hist_telha" else .05), .03)
-    # a base do monte é maciça, para os blocos de cima não ficarem no ar
-    m.bola("hist_cinza", (x, y, -.05), (raio * .62, raio * .62, alto * .75), 14, .4)
+    t = (x + cai[0], y + cai[1], h)
+    rolico(m, "hist_casca", (x, y, -.15), t, r, r * .9, 10)
+    n, g, f = 6, R.uniform(0, 1), r * .93
+    alto = r * R.uniform(1.7, 3.)
+    V = [(t[0] + f * math.cos(6.283 * (i + g) / n), t[1] + f * math.sin(6.283 * (i + g) / n), h - R.uniform(0, .10)) for i in range(n)]
+    m.faces("hist_lavrada", V + [(t[0] + R.uniform(-.4, .4) * r, t[1] + R.uniform(-.4, .4) * r, h + alto)], [(i, (i + 1) % n, n) for i in range(n)], tom=R.random())
 
 
-def rasgado(m, w, h, z, cor="azul"):
-    """Estandarte rasgado: o pano do jogo, sem as pontas de baixo e com furos."""
-    q = Malha(m.r.randrange(999))
-    q.estandarte(w, h, z, cor)
-    for mat, (V, F, U, T) in q.g.items():
-        pos = 0
-        v, f, u, t = m.g.setdefault(mat, ([], [], [], []))
-        base = len(v)
-        v += [tuple(m.M @ Vector(p)) for p in V]
-        for i, face in enumerate(F):
-            c = sum((Vector(V[j]) for j in face), Vector()) / len(face)
-            uv = U[pos:pos + len(face)]
-            pos += len(face)
-            fim = z - h * (.60 + .26 * math.sin(c.x * 9 / w + 1.) + .12 * math.sin(c.x * 23 / w))
-            furo = math.hypot((c.x + .18 * w) / w, (c.z - z + h * .40) / h) < .10
-            if mat in ("azul", "ouro_pano") and c.z < z - .1 and (c.z < fim or furo):
-                continue
-            f.append(tuple(base + j for j in face))
-            u += uv
-            t.append(T[i])
+def amarra(m, x, y, z, r, voltas=3):
+    """Corda em volta de um pau."""
+    for i in range(voltas):
+        casca(m, "hist_corda", [((x + r * math.cos(a), y + r * math.sin(a), z + i * .045 + .02 * math.sin(a)), .024, .024) for a in np.linspace(0, 6.283, 13)], 5, tom=.4)
 
 
-def flamula_queimada(m):
-    """O que restou da bandeira: haste torta e tiras de pano com a ponta em carvão."""
-    with tec.pose(m, ry=11):
-        m.cil("hist_carvao", (0, 0, -.1), .035, .028, 1.15, 8)
-        for i, (comp, cai) in enumerate(((.62, .30), (.34, .16), (.78, .52), (.22, .14))):
-            z, n = .98 - i * .135, 6
-            for k in range(n):
-                P = []
-                for u in (k / n, (k + 1) / n):
-                    x, y, d = u * comp, .07 * math.sin(u * 6 + i * 2), cai * u ** 1.6
-                    meia = .062 * (1 - .75 * u ** 2)
-                    P += [(x, y, z - d - meia), (x, y, z - d + meia)]
-                m.faces("azul" if k < n - 2 else "hist_telha" if k < n - 1 else "hist_carvao", P, [(0, 2, 3, 1)], tom=.5)
-
-
-def trono(m):
-    """Trono de pedra e ouro, rachado, com o pano azul queimado."""
-    m.caixa("bloco_escuro", (0, 0, 0), (1.9, 1.7, .22), .04)
-    m.caixa("hist_pedra", (0, .05, .22), (1.3, 1.15, .62), .05)
-    for s in (-1, 1):
-        m.caixa("hist_pedra" if s < 0 else "hist_chamusco", (s * .72, 0, .22), (.24, 1.2, 1.05), .04)
-        m.bola("ouro", (s * .72, -.55, 1.34), .15, 12)
-    m.prisma("hist_pedra", [(-.84, .22), (.84, .22), (.84, 1.95), (.55, 2.2), (.44, 2.62), (.2, 2.72), (0, 3.25), (-.36, 2.95), (-.84, 2.5)], .45, .72, .6)
-    m.prisma("azul", [(-.52, .9), (.52, .9), (.44, 1.5), (.52, 1.9), (.30, 2.3), (.1, 2.2), (-.1, 2.42), (-.52, 2.35)], .40, .46, .5)
-    m.caixa("azul", (0, -.06, .84), (1.12, .95, .13), .05)
-    m.caixa("hist_fuligem", (.45, -.35, 0), (1.2, 1.1, .235), .04)
-    m.prisma("ouro_pano", [(0, 1.3), (.24, 1.68), (0, 2.06), (-.24, 1.68)], .36, .41, .7)
-    m.bola("ouro", (-.84, .58, 2.62), .12, 10)
-
-
-def caido(m, faz, rx, ry):
-    with tec.pose(m, rx=rx, ry=ry):
-        faz(m)
-
-
-def ruina():
-    """O Palácio depois do incêndio: torre do meio partida, nave sem telhado, muro aberto e a agulha azul caída no chão."""
-    m, s = Malha(404), 2.3
-    onda = lambda x, k: .16 * math.sin(x * 7.3 + k) + .11 * math.sin(x * 15.1 + 2 * k)
-    # muro: esquerda de pé, direita caindo
-    with m.em(-s, -s):
-        alvenaria(m, 2 * s, .5, lambda x: (1.45 if 1.5 < x < 2.8 else .95 if x < 1.5 else .85 - .5 * (x - 2.8)) + .6 * onda(x, 1), ((2.15, .95, -.1, 1.25),), queima=.12)
-    with m.em(s, -s, 0, 90):
-        alvenaria(m, 2 * s, .5, lambda x: .35 + .5 * abs(math.sin(x * 1.3 + .4)) + onda(x, 2), queima=.2)
-    with m.em(-s, s, 0, -90):
-        alvenaria(m, 2 * s, .5, lambda x: 1.0 + onda(x, 4) * .8, queima=.08)
-    # torre inteira do canto da frente, com o telhado azul chamuscado
-    with m.em(-s, -s):
-        m.torre_r(.58, 1.75)
-        m.cil("pedra", (0, 0, 1.75), .52, .52, .55, 24)
-        m.agulha(.78, 1.35, 2.25, 12, bandeira=False)
-        with m.em(0, -.58, .9):
-            m.seteira(.36)
-    with m.em(s, -s):
-        alvenaria_r(m, .62, .26, lambda g: 1.0 + .75 * math.cos(math.radians(g - 120)), queima=.2)
-        entulho(m, 0, 0, .5, 16, .4)
-    with m.em(-s, s):                        # torre alta de trás: só o vigamento do telhado
-        m.torre_r(.62, 3.3, ameia=False)
-        m.cil("hist_fuligem", (0, 0, 3.3), .7, .68, .14, 24)
-        for i in range(8):
-            a = math.pi * i / 4
-            if i not in (1, 6):
-                m.viga("hist_carvao", (.66 * math.cos(a), .66 * math.sin(a), 3.4), (.04 * math.cos(a), .04 * math.sin(a), 4.9), .085)
-        m.cil("hist_carvao", (0, 0, 3.98), .40, .40, .06, 8, False)
-    with m.em(s, s):
-        alvenaria_r(m, .62, .26, lambda g: 2.0 + .8 * math.cos(math.radians(g - 200)), queima=.25)
-    # nave: paredes com vãos, empena de pé e cumeeira queimada
-    W, D, H, RH = 4.1, 2.4, 2.45, 1.45
-    with m.em(-.15, .55):
-        with m.em(-W / 2, -D / 2):
-            alvenaria(m, W, .3, lambda x: (H if x < 2.6 else H - 1.05 * (x - 2.6)) + onda(x, 5), ((.62, .5, .9, 2.0), (3.35, .5, .9, 2.3)), queima=.22)
-        with m.em(-W / 2, D / 2):
-            alvenaria(m, W, .3, lambda x: H + onda(x, 6), queima=.3)
-        emp = lambda x: H + RH * (1 - abs(x - D / 2) / (D / 2))
-        with m.em(-W / 2, D / 2, 0, -90):
-            alvenaria(m, D, .3, lambda x: emp(x), ((D / 2, .7, 1.0, 2.6),), queima=.2)
-        with m.em(W / 2, -D / 2, 0, 90):
-            alvenaria(m, D, .3, lambda x: min(emp(x), 1.5 + 1.05 * x) + onda(x, 7), ((D / 2, .7, .9, 2.4),), queima=.3)
-        zc = H + RH
-        m.viga("hist_carvao", (-W / 2 - .1, 0, zc), (-.9, 0, zc - .02), .16)
-        for i, x in enumerate((-1.95, -1.55, -1.15)):
-            for q in (-1, 1):
-                m.viga("hist_carvao", (x, q * (D / 2 + .2), H - .2), (x, 0, zc), .11)
-        for q, a, b, f in ((-1, -W / 2 - .12, -1.2, .56), (-1, -W / 2 - .12, -1.66, .98), (1, -W / 2 - .12, -1.3, .9)):       # o que restou do telhado
-            y0, y1 = q * (D / 2 + .2), q * (D / 2 + .2) * (1 - f)
-            z0, z1 = H - .22 + .1, H - .22 + .1 + (RH + .26) * f
-            P = [(a, y0, z0), (b, y0, z0), (b, y1, z1), (a, y1, z1)]
-            m.telhas("ardosia" if f < .95 else "hist_telha", *(P if q < 0 else [P[1], P[0], P[3], P[2]]), .19, .25, forro="hist_carvao")
-        for x0, x1, z1 in ((.7, 1.5, 2.1), (1.4, 1.0, 1.6)):                       # vigas caídas dentro da nave
-            m.viga("hist_carvao", (x0, -.9, .3), (x1, .5, z1), .14)
-    # ala da frente: a empena com o vitral vazio, o fogo dentro e meio telhado
-    with m.em(-.15, -1.25):
-        Wf, Df, Hf, Rf = 2.5, 1.4, 2.35, 1.6
-        emf = lambda x: Hf + Rf * (1 - abs(x - Wf / 2) / (Wf / 2))
-        with m.em(-Wf / 2, -Df / 2):
-            alvenaria(m, Wf, .3, lambda x: min(emf(x), 9 if x < 1.75 else 3.3 - 2.0 * (x - 1.75)) + .5 * onda(x, 3), ((Wf / 2, 1.05, 1.25, 2.95), (Wf / 2, .7, -.1, 1.02)), queima=.10)
-        with m.em(-Wf / 2, Df / 2, 0, -90):
-            alvenaria(m, Df, .3, lambda x: Hf, queima=.1)
-        with m.em(Wf / 2, -Df / 2, 0, 90):
-            alvenaria(m, Df, .3, lambda x: 1.1 + .9 * x, queima=.35)
-        for s_ in (-1, 1):
-            m.caixa("bloco", (s_ * Wf / 2, -Df / 2 - .08, 0), (.3, .32, 2.7 if s_ < 0 else 1.5), .04)
-        with m.em(-Wf / 2, -Df / 2 - .08):
-            m.agulha(.24, .9, 2.7, 4, bandeira=False, fase=.5, tw=.13, th=.17)
-        with m.em(rot=-90):
-            z0 = Hf - .2
-            m.telhas("ardosia", (-Df / 2 - .5, -Wf / 2 - .2, z0), (Df / 2 + .12, -Wf / 2 - .2, z0), (Df / 2 + .12, -.42, z0 + 1.32), (-Df / 2 - .5, -.42, z0 + 1.32), .19, .25, forro="hist_carvao")
-            for x in (-.75, -.25, .25, .68):
-                m.viga("hist_carvao", (x, -Wf / 2 - .2, z0 - .02), (x, 0, z0 + 1.80), .10)
-                if x < .5:
-                    m.viga("hist_carvao", (x, Wf / 2 * (.15 + .5 * (x < 0)), z0 + 1.80 - (Wf / 2 * (.15 + .5 * (x < 0))) * 1.24), (x, 0, z0 + 1.80), .10)
-            m.viga("hist_carvao", (-.9, 0, z0 + 1.84), (.78, 0, z0 + 1.84), .14)
-    # torre do meio: rasgada da ponta esquerda à direita
-    T, x0, y0 = 2.5, .05, .95
-    alto = lambda x, y: 6.9 - 1.05 * (x + T / 2) - .28 * (T / 2 - y) + .30 * math.sin(x * 6 + y * 3) + .20 * math.sin(x * 13 + y * 7)
-    jan = ((1.55, .46, 3.55, 4.45), (1.95, .40, 2.3, 3.0))
-    with m.em(x0, y0):
-        for rot in range(0, 360, 90):
-            with m.em(rot=rot):
-                g = math.radians(rot)
-                f = lambda x, c=math.cos(g), s_=math.sin(g): alto((x - T / 2) * c + T / 2 * s_, (x - T / 2) * s_ - T / 2 * c)
-                with m.em(-T / 2, -T / 2 + .17):
-                    alvenaria(m, T, .34, f, jan if rot in (0, 90) else (), queima=.14)
-        for z in (1.2, 3.1):                                                         # pisos queimados
-            for i in range(5):
-                m.viga("hist_carvao", (-T / 2 + .3 + i * .45, -T / 2 + .2, z), (-T / 2 + .3 + i * .45, T / 2 - .2, z + (.0 if i < 3 else -.5)), .13)
-        with m.em(-.62, -T / 2 - .04):
-            rasgado(m, .60, 1.9, 5.95)
-        with tec.pose(m, -T / 2 + .2, -T / 2 + .2, 6.5, ry=9):                       # mastro partido
-            m.cil("madeira", (0, 0, 0), .05, .04, 1.0, 8)
-        with m.em(-T / 2 + .2, -T / 2 + .2, 6.5):
-            flamula_queimada(m)
-    # agulha azul caída na frente, à direita
-    with tec.pose(m, 1.75, -3.35, .62, rx=0, ry=97, rz=-20, esc=.86):
-        m.agulha(1.0, 2.1, 0, 8, fase=.5, bandeira=False)
-        for i in range(6):
-            a = math.pi * i / 3
-            m.viga("hist_carvao", (.85 * math.cos(a), .85 * math.sin(a), .1), (.7 * math.cos(a + .3), .7 * math.sin(a + .3), -.45 - .2 * (i % 2)), .08)
-    for x, y, r, n, a in ((1.0, -2.75, .95, 60, .55), (2.6, -1.2, .8, 46, .5), (2.9, .9, .8, 40, .5), (.9, .5, 1., 50, .9), (2.2, -2.9, .9, 40, .45), (-1.4, -2.9, .55, 22, .22), (-.9, -3.3, .5, 14, .14), (.1, -3.9, .6, 12, .12), (3.3, -3.4, .6, 14, .2), (-2.9, -3.2, .5, 12, .15)):
-        entulho(m, x, y, r, n, a)
-    R = m.r
-    for _ in range(90):                       # brasas no meio do entulho
-        x, y = R.choice(((1.0, -2.75), (2.6, -1.2), (.9, .5), (2.2, -2.9), (2.9, .9)))
-        q = R.uniform(.03, .08)
-        m.caixa("watchtower_brasa", (x + R.gauss(0, .38), y + R.gauss(0, .38), R.uniform(.05, .40)), (q, q, q * .6), .01, torto=40)
-    for x, y, z, r, h in ((-.15, -1.45, 1.0, .30, 1.35), (.15, -1.3, 1.0, .2, .9), (1.75, -.75, 1.0, .2, .8), (2.55, -1.2, .35, .18, .7), (2.35, -2.75, .3, .15, .6), (-1.7, .3, 3.0, .16, .6), (1.15, .75, 3.3, .24, 1.0)):
-        for i in range(3):
-            watchtower.lingua(m, x + (i - 1) * r * .9, y, z, r * (1 if i == 1 else .7), h * (1 if i == 1 else .62), .2 * (-1) ** i, i)
-    return m
-
-
-def tronco_queimado(m):
-    """Árvore que restou do incêndio: tronco e galhos de carvão."""
-    R = m.r
-    m.cil("hist_carvao", (0, 0, -.1), .20, .07, 3.6, 9)
-    for i in range(9):
-        a, z = i * 2.4 + R.uniform(-.4, .4), 1.1 + i * .27
-        L = R.uniform(.5, 1.05) * (1.25 - i * .08)
-        p = (L * math.cos(a), L * math.sin(a), z + L * .45)
-        m.viga("hist_carvao", (0, 0, z), p, .075)
-        m.viga("hist_carvao", tuple(q * .6 if k < 2 else z + L * .27 for k, q in enumerate(p)), (p[0] * .8 - p[1] * .3, p[1] * .8 + p[0] * .3, z + L * .75), .05)
-
-
-def faz_ruina(sc, c):
-    watchtower._materiais()
-    k = c["terreno"]["predio"]
-    Carimbo(ruina(), "ruina").em(0, 0, .10, -14, k)
-    cinza = um(lambda m: [m.caixa("hist_fuligem", (m.r.gauss(0, .5), m.r.gauss(0, .5), -.04), (m.r.uniform(.08, .3),) * 3, .03, torto=40) for _ in range(9)], 3, "cinzas")
-    R = random.Random(8)
-    for _ in range(60):
-        a, d = R.uniform(0, 6.28), R.uniform(3.4, 6.5) * k
-        x, y = d * math.cos(a), d * math.sin(a) * .8 - 2
-        cinza.em(x, y, chao(c, x, y), R.uniform(0, 360), R.uniform(.7, 1.6))
-    um(lambda m: caido(m, trono, 7, -6), 21, "trono").em(-4.4, -13.4, -.12, 26, 1.08)
-    monte = um(lambda m: entulho(m, 0, 0, .9, 26, .22, .1), 22, "monte")
-    monte.em(-3.2, -14.6, .05, 40, 1.)
-    monte.em(-5.8, -12.6, .05, 160, 1.2)
-    seca = [um(lambda m: tronco_queimado(m), 30 + i, f"tronco{i}") for i in range(3)]
-    for i, (x, y, e_) in enumerate(((13.5, -9, 1.5), (-15, -4, 1.7), (17.5, 4, 1.9), (-19, 9, 1.8), (11.5, 12, 1.6), (-12.5, 16, 1.7), (22, 15, 2.), (-9.5, -17.5, 1.1), (24, -3, 1.8), (-25, 0, 1.9))):
-        seca[i % 3].em(x, y, chao(c, x, y) - .05, i * 67, e_)
-    for x, y, z, w in ((.8, 1., 3.5, 1500), (2.6, -3., 2.5, 700), (5.2, -5.6, 1.6, 420), (.3, 2, 9, 900), (-.4, -2.6, 4.0, 700)):
-        lampada(sc, x, y, z, w)
-    lampada(sc, -6.5, -17, 4.5, 190, (1., .55, .25), 1.2)
-    F = ((.030, .032, .040), (.115, .110, .118), (.20, .085, .045))
-    fumaca(sc, 6.5, 2.6, 6.5, 26, 34, F, .93, 11, .30)
-    fumaca(sc, -2.0, 5.5, 8.6, 20, 26, F, .72, 12, .26)
-    fumaca(sc, 9., -3.8, 1.2, 9, 14, F, .62, 13, .28)
-
-
-def _malha(faz, semente):
-    m = Malha(semente)
-    faz(m)
-    return m
-
-
-# ------------------------------------------------------------------ 2. a paliçada na névoa
 def cabana(m, L, D, H, RH, porta=0, janelas=(), luz=True):
     """Cabana de toras com telhado de colmo; a porta fica na frente (-Y)."""
-    n = round(H / .24)
+    n = round(H / .23)
     for i in range(n):
-        z = .12 + i * .24
+        z, R = .11 + i * .23, m.r
         for s in (-1, 1):
-            tec.deitado(m, "hist_tora", (-L / 2 - .16, s * D / 2, z), (L / 2 + .16, s * D / 2, z), .13, n=10, tom=m.r.random())
-            tec.deitado(m, "hist_tora", (s * L / 2, -D / 2 - .16, z + .06), (s * L / 2, D / 2 + .16, z + .06), .12, n=10, tom=m.r.random())
-    m.casa(L - .1, D - .1, H - .05, RH, "madeira", "palha", .34, .3, oitao="tabua")
-    with m.em(porta, -D / 2 - .12):
-        m.caixa("madeira", (0, 0, 0), (.72, .1, 1.12), .02)
-        m.caixa("tabua", (0, -.05, .03), (.54, .06, 1.0), .015)
+            rolico(m, "hist_casca" if R.random() < .6 else "hist_tora", (-L / 2 - R.uniform(.12, .30), s * D / 2, z), (L / 2 + R.uniform(.12, .30), s * D / 2, z), R.uniform(.115, .145), n=9, torto=.2)
+            rolico(m, "hist_casca" if R.random() < .6 else "hist_tora", (s * L / 2, -D / 2 - R.uniform(.12, .30), z + .1), (s * L / 2, D / 2 + R.uniform(.12, .30), z + .1), R.uniform(.11, .135), n=9, torto=.2)
+    m.casa(L - .1, D - .1, H - .05, RH, "madeira", "palha", .38, .34, oitao="tabua")
+    with m.em(porta, -D / 2 - .14):
+        m.caixa("madeira", (0, 0, 0), (.80, .12, 1.16), .02)
+        for i in range(4):
+            m.caixa("tabua", (-.21 + i * .14, -.06, .03), (.13, .06, 1.02 + m.r.uniform(-.03, .03)), .012, tom=m.r.random())
+        for z in (.25, .8):
+            m.caixa("hist_tora", (0, -.10, z), (.56, .035, .09), .01)
     for x in janelas:
-        with m.em(x, -D / 2 - .12, .55):
-            m.janela_q(.36, .38, veneziana="madeira", acesa=luz)
+        with m.em(x, -D / 2 - .14, .55):
+            m.janela_q(.34, .34, veneziana="madeira", acesa=luz)
 
 
-def barraca(m, L=1.7, W=1.5, H=1.25):
-    """Tenda de lona de duas águas: abrigo dos que chegaram."""
+def barraca(m, L=1.9, W=1.6, H=1.25):
+    """Tenda de lona velha: a cumeeira cede, o pano enruga entre as estacas e a barra arrasta no barro."""
+    R, f = m.r, m.r.uniform(0, 9)
+    nu, nv = 26, 16
+
+    def pano(s, u, v):
+        x = (u - .5) * L * (1 + .05 * v)
+        cume = H - .10 * math.sin(math.pi * u) - .03 * math.sin(3 * math.pi * u + f)
+        bojo = .13 * math.sin(math.pi * v) * (.6 + .4 * math.sin(math.pi * u))
+        ruga = .035 * math.sin(16 * u + 5 * v + f) * v + .05 * noise.noise(Vector((x * 2.2 + f, v * 3.4, s)))
+        y = s * (W / 2 * v ** 1.04 - bojo * .75 + ruga)
+        return x, y, cume * (1 - v) - bojo * .35 + ruga * .5 + v ** 6 * .09 * abs(math.sin(3 * math.pi * u + f))
     for s in (-1, 1):
-        P = [(-L / 2, s * W / 2, 0), (L / 2, s * W / 2, 0), (L / 2, 0, H), (0, 0, H - .07), (-L / 2, 0, H)]
-        m.faces("hist_lona", P if s < 0 else P[::-1], [(0, 1, 2, 3, 4)], tom=.6)
-    for x in (-L / 2, L / 2):
-        m.viga("madeira", (x, -W * .56, -.05), (x, .06, H + .16), .07)
-        m.viga("madeira", (x, W * .56, -.05), (x, -.06, H + .16), .07)
-    m.faces("escuro", [(-L / 2 + .25, -W / 2 + .1, 0), (-L / 2 + .25, W / 2 - .1, 0), (-L / 2 + .25, 0, H - .15)], [(0, 1, 2)])
+        V = [pano(s, i / nu, j / nv) for j in range(nv + 1) for i in range(nu + 1)]
+        q = nu + 1
+        F = [(j * q + i, j * q + i + 1, j * q + q + i + 1, j * q + q + i) for j in range(nv) for i in range(nu)]
+        m.faces("hist_lona", V, F if s > 0 else [t[::-1] for t in F], tom=.6)
+        for _ in range(1):                       # remendo
+            u, v, e = R.uniform(.15, .8), R.uniform(.25, .7), R.uniform(.06, .11)
+            m.faces("hist_remendo", [tuple(Vector(pano(s, u + a * e, v + b * e * 1.2)) + Vector((0, s * .012, .012))) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(0, 1, 2, 3)], tom=R.random())
+        for u in (0, .34, .67, 1):               # espias e estacas
+            p = Vector(pano(s, u, .97))
+            e = Vector((p.x * 1.12, p.y + s * .30, 0))
+            m.viga("hist_corda", p, e + Vector((0, 0, .08)), .014)
+            m.viga("hist_lavrada", e + Vector((0, 0, -.08)), e + Vector((0, s * .05, .15)), .04)
+    for x in (-L / 2 - .02, L / 2 + .02):
+        for s in (-1, 1):
+            rolico(m, "hist_tora", (x, s * W * .54, -.05), (x, -s * .09, H + R.uniform(.12, .26)), .038, n=7)
+        amarra(m, x, 0, H - .03, .06, 2)
+    rolico(m, "hist_tora", (-L / 2 - .2, 0, H - .02), (L / 2 + .2, 0, H - .02), .034, n=7)
+    for x, dobra in ((-L / 2 + .03, .55), (L / 2 - .03, .0)):      # frente com uma aba aberta; fundo fechado
+        m.faces("escuro", [(x + (.5 if dobra else -.02), -W / 2 + .12, .0), (x + (.5 if dobra else -.02), W / 2 - .12, .0), (x + (.5 if dobra else -.02), 0, H - .2)], [(0, 1, 2)])
+        for s in (-1, 1):
+            d = dobra if s < 0 else dobra * .25
+            m.faces("hist_lona", [(x, 0, H - .10), (x, s * W * .47, .03), (x - d * .3, s * (W * .47 * d + .02), .02), (x + .05, s * W * .30 * max(d, .4), H * .45)], [(0, 1, 2, 3)] if s > 0 else [(3, 2, 1, 0)], tom=.4)
 
 
 def torre_de_toras(m, h=4.2, l=.75):
+    canto = lambda sx, sy, z: (sx * l * (1 - .16 * z / (h + 1.35)), sy * l * (1 - .16 * z / (h + 1.35)), z)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            m.viga("madeira", (sx * l, sy * l, -.1), (sx * l * .84, sy * l * .84, h + 1.35), .17)
-    for z in (.9, 2.3):
+            rolico(m, "hist_casca", canto(sx, sy, -.1), canto(sx, sy, h + 1.35), .115, .085)
+    for z in (.5, 2.2):
         for s in (-1, 1):
-            m.viga("madeira_clara", (-l, s * l * .95, z), (l, s * l * .95, z + 1.2), .09)
-            m.viga("madeira_clara", (s * l * .95, -l, z), (s * l * .95, l, z + 1.2), .09)
-    m.caixa("tabua", (0, 0, h), (2.0, 2.0, .12), .02)
+            for a, b in (((-1, s), (1, s)), ((s, 1), (s, -1))):
+                rolico(m, "hist_tora", canto(*a, z), canto(*b, z + 1.45), .055, n=8)
+                rolico(m, "hist_tora", canto(*b, z + 1.5), canto(*a, z + 1.5), .055, n=8)
+                amarra(m, *canto(*a, z), .12, 2)
+    for i in range(9):
+        m.caixa("tabua", (-.92 + i * .23, m.r.uniform(-.04, .04), h), (.215, 2.0 + m.r.uniform(-.1, .14), .07), .015, torto=1.5)
     for rot in range(0, 360, 90):
         with m.em(rot=rot):
             for i in range(9):
-                m.caixa("tabua", (-.88 + i * .22, -.95, h + .1), (.2, .07, .62), .015)
+                if m.r.random() > .06:
+                    m.caixa("tabua", (-.88 + i * .22, -.95, h + .02 - m.r.uniform(0, .10)), (.2, .055, .66 + m.r.uniform(-.09, .09)), .012, torto=1.4)
+            rolico(m, "hist_tora", (-1.05, -.97, h + .52), (1.05, -.97, h + .52), .05, n=8)
     with m.em(z=h + 1.35):
         m.casa(1.5, 1.5, .02, .95, "madeira", "palha", .42, .3, oitao="tabua")
         with m.em(z=1.15):
             m.flamula(.95, 1.35, .55)
 
 
+def pessoa(m, esc_=1., tunica="hist_la_parda", calca="hist_la_escura", manto=None, saia=False, capuz=False, cabelo="hist_cabelo", chapeu=False,
+           passo=0., curva=.0, bracos="anda", fardo=False, cajado=False):
+    """Gente de 1,78 com 7 cabeças e meia, de frente para -Y, em roupa de lã e couro.
+
+    passo = abertura das pernas; curva = quanto o tronco vai à frente."""
+    with m.em(esc=esc_):
+        tr = lambda x, y, z: (x, y - curva * max(0, z - .9) / .6, z)
+        for s in (-1, 1):
+            q = (s * .092, 0, .93)
+            f = s * passo * .34
+            t = (s * .098, -f, .10 + max(0, -f) * .22)
+            j = (s * .100, -f * .5 - .045 * bool(passo), .51)
+            if not saia:
+                casca(m, calca, [(q, .098, .105), (Vector(q).lerp(Vector(j), .5), .083, .088), (j, .062, .066)], 10, .10)
+            meio = Vector(j).lerp(Vector(t), .35)
+            casca(m, calca if not saia else "hist_la_crua", [(j, .061, .066), (meio, .063, .070)], 10, .08)
+            casca(m, "hist_bota", [(meio, .070, .077), (Vector(j).lerp(Vector(t), .75), .054, .060), (t, .046, .055), ((t[0], t[1] - .01, t[2] - .07), .046, .062)], 10, .08)
+            pe = 16 if t[2] > .12 else 0
+            with tec.pose(m, t[0], t[1] - .065, t[2] - .062, rx=pe):
+                m.bola("hist_bota", (0, 0, 0), (.049, .135, .044), 12, .5)
+        if saia:
+            barra = [((0, .02, .05), .285, .27), ((0, .01, .35), .235, .215), ((0, 0, .75), .185, .165)]
+        else:
+            barra = [((0, .01, .60), .205, .175), ((0, 0, .80), .180, .150)]
+        casca(m, tunica, [*barra, (tr(0, 0, 1.06), .140, .108), (tr(0, 0, 1.20), .158, .115), (tr(0, 0, 1.36), .182, .118), (tr(0, .005, 1.46), .150, .092), (tr(0, .005, 1.51), .068, .064)], 20, .10, 9 if saia else 7, em_pe=True)
+        casca(m, "hist_bota", [(tr(0, 0, 1.045), .150, .117), (tr(0, 0, 1.095), .148, .115)], 18, em_pe=True)
+        P = {"anda": lambda s: ((s * .245, .03 + s * passo * .05, 1.17), (s * .235, -.09 + s * passo * .20, .93)),
+             "aquece": lambda s: ((s * .235, -.10, 1.18), (s * .13, -.36, 1.15)), "leva": lambda s: ((s * .24, -.06, 1.16), (s * .10, -.27, 1.12))}[bracos]
+        for s in (-1, 1):
+            co, pu = P(s)
+            if s > 0 and cajado:
+                co, pu = (.26, -.10, 1.18), (.27, -.32, 1.16)
+            co, pu, om = Vector(tr(*co)), Vector(tr(*pu)), Vector(tr(s * .170, .005, 1.425))
+            casca(m, tunica, [(om, .062, .062), (om.lerp(co, .5), .056, .058), (co, .049, .050), (co.lerp(pu, .6), .044, .045), (pu, .043, .044)], 10, .14)
+            m.bola("hist_pele", tuple(pu + (pu - co).normalized() * .055), (.036, .036, .050), 10, .5)
+            if s > 0 and cajado:
+                x, y = pu.x, pu.y - .02
+                rolico(m, "hist_tora", (x + .02, y - .03, .0), (x, y + .04, 1.72), .019, n=7)
+        casca(m, "hist_pele", [(tr(0, 0, 1.48), .056, .058), (tr(0, -.012, 1.60), .050, .054)], 12)
+        cz = Vector(tr(0, -.022, 1.655))
+        with m.em(*cz):
+            m.bola("hist_pele", (0, 0, .005), (.074, .092, .118), 16, .5)
+            m.bola("hist_pele", (0, -.092, -.012), (.013, .020, .022), 8, .5)
+            if capuz:
+                casca(m, manto or tunica, [((0, .055, -.20), .150, .125), ((0, .045, -.12), .108, .112), ((0, .030, .0), .103, .112), ((0, .030, .085), .090, .102), ((0, .040, .122), .060, .070), ((0, .048, .138), .018, .022)], 16, .10, em_pe=True)
+            else:
+                m.bola(cabelo, (0, .020, .028), (.083, .097, .106), 14, .5)
+                if cabelo == "hist_grisalho":
+                    m.bola(cabelo, (0, -.058, -.082), (.050, .046, .062), 12, .5)
+            if chapeu:
+                casca(m, "hist_la_escura", [((0, .01, .055), .185, .190), ((0, .01, .068), .178, .182)], 20, .16, em_pe=True)
+                casca(m, "hist_la_escura", [((0, .01, .06), .096, .108), ((0, .012, .13), .088, .098), ((0, .02, .165), .060, .066)], 16, .12, em_pe=True)
+        if manto:
+            vento = m.r.uniform(-.07, .07)
+            casca(m, manto, [(tr(0, .012, 1.52), .080, .080), (tr(0, .02, 1.465), .170, .120), (tr(0, .035, 1.36), .225, .160), (tr(vento * .2, .07, 1.05), .235, .185), ((vento * .6, .11, .70), .275, .225), ((vento, .16, .30), .335, .270)], 40, .18, 8, .17, em_pe=True)
+        if fardo:
+            y0 = -curva * .7
+            casca(m, "hist_lona" if fardo == "lona" else "hist_la_parda", [((0, .20 + y0, .98), .10, .07), ((0, .235 + y0, 1.06), .175, .125), ((0, .235 + y0, 1.25), .185, .135), ((0, .20 + y0, 1.42), .135, .10), ((0, .17 + y0, 1.49), .05, .05)], 16, .22, em_pe=True)
+            casca(m, "hist_la_ruiva" if fardo == "lona" else "hist_la_crua", [((-.21, .20 + y0, 1.435), .060, .058), ((-.19, .20 + y0, 1.44), .078, .075), ((0, .21 + y0, 1.425), .080, .078), ((.19, .20 + y0, 1.44), .076, .075), ((.21, .20 + y0, 1.435), .058, .058)], 12, .2)
+            for s in (-1, 1):
+                m.viga("hist_bota", (s * .10, .19 + y0, 1.47), (s * .115, -.095 + y0, 1.36), .03)
+
+
 def palicada():
-    """Primeira paliçada: roda de toras apontadas, portão entre duas torres de tora, cabanas de colmo e a fogueira."""
+    """Primeira paliçada: roda de toras apontadas, portão entre dois pilares, torre de vigia, cabanas de colmo e a fogueira."""
     m, R0, n = Malha(808), 5.6, 14
+    R = m.r
     P = [(R0 * math.cos(math.radians(-90 + 360 * (i + .5) / n)), R0 * .86 * math.sin(math.radians(-90 + 360 * (i + .5) / n))) for i in range(n)]
     for a, b in zip(P, P[1:]):
-        siege_workshop.pontas(m, a, b, 1.75, .30)
+        a, b = Vector((*a, 0)), Vector((*b, 0))
+        L, x = (b - a).length, .12
+        fora = (b - a).normalized().cross(Vector((0, 0, 1)))
+        while x < L:
+            r = R.uniform(.105, .165)
+            x += r
+            p = a.lerp(b, x / L) + fora * R.uniform(-.04, .04)
+            estaca(m, p.x, p.y, 1.72 * R.uniform(.86, 1.13), r, (R.gauss(0, .035), R.gauss(0, .035)))
+            if R.random() < .30:
+                with m.em(*(p + fora * (r + .10)).xy):
+                    mapa._touceira(m, 0, 0, .07, 9, R.uniform(.14, .30), R.choice(("mapa_capim", "mapa_capim_seco")))
+            if R.random() < .16:
+                mapa._rocha(m, *(p + fora * (r + R.uniform(.05, .3))).xy, -.02, R.uniform(.12, .30))
+            x += r * .96
+        for z, lado in ((1.12, 1), (.55, -1), (1.25, -1)):
+            rolico(m, "hist_tora", a + fora * .17 * lado + Vector((0, 0, z)), b + fora * .17 * lado + Vector((0, 0, z + R.uniform(-.06, .06))), .055, n=8)
+        for t in (.12, .5, .88):
+            p = a.lerp(b, t)
+            amarra(m, p.x, p.y, 1.07, .20, 3)
     for q in (P[0], P[-1]):                                            # pilares do portão
         with m.em(*q):
-            m.cil("madeira", (0, 0, 0), .26, .23, 3.0, 12)
-            m.cil("madeira_clara", (0, 0, 3.0), .25, .02, .34, 12)
+            rolico(m, "hist_casca", (0, 0, -.1), (R.uniform(-.04, .04), 0, 3.0), .25, .21, 14, .2)
+            casca(m, "hist_lavrada", [((0, 0, 2.95), .20, .20), ((0, 0, 3.12), .15, .15), ((.02, 0, 3.32), .02, .02)], 8)
+            for _ in range(5):
+                mapa._rocha(m, R.uniform(-.4, .4), R.uniform(-.4, .3), -.02, R.uniform(.2, .36))
     y = P[0][1]
-    m.viga("madeira", (P[-1][0] - .4, y, 2.55), (P[0][0] + .4, y, 2.55), .26)
-    m.viga("madeira", (P[-1][0] - .3, y, 2.1), (P[0][0] + .3, y, 2.1), .16)
-    with m.em(0, y - .02, 0):
+    rolico(m, "hist_casca", (P[-1][0] - .45, y, 2.66), (P[0][0] + .5, y, 2.70), .145, .125, 12, .2)
+    rolico(m, "hist_tora", (P[-1][0] - .3, y, 2.18), (P[0][0] + .3, y, 2.16), .085, .08, 10, .2)
+    for q in (P[0], P[-1]):
+        amarra(m, *q, 2.56, .27, 4)
+        amarra(m, *q, 2.10, .27, 3)
+    with m.em(0, y - .16, 0):
         m.estandarte(.46, 1.0, 2.5)
     for q, rot in ((P[0], -62), (P[-1], 242)):                          # folhas abertas
         with m.em(*q, 0, rot):
-            for i in range(4):
-                m.cil("hist_tora", (.2 + i * .25, 0, .05), .115, .115, 1.8, 8, tom=m.r.random())
-            m.viga("madeira", (.1, -.14, .5), (1.05, -.14, .5), .1)
-            m.viga("madeira", (.1, -.14, 1.4), (1.05, -.14, 1.4), .1)
+            for i in range(5):
+                m.caixa("tabua", (.16 + i * .205, 0, .05 + R.uniform(0, .05)), (.19, .085, 1.78 + R.uniform(-.09, .09)), .02, tom=R.random(), torto=1.5)
+            for z in (.45, 1.4):
+                rolico(m, "hist_tora", (.02, -.09, z), (1.12, -.09, z), .05, n=8)
+            rolico(m, "hist_tora", (.06, -.11, .5), (1.06, -.11, 1.36), .045, n=8)
     with m.em(-3.3, 2.0, 0, 38):
         torre_de_toras(m)
     with m.em(-2.55, -1.2, 0, 32):
@@ -643,243 +802,60 @@ def palicada():
 
 
 def fogueira(m, e=1.):
-    for i in range(10):
-        a = 6.283 * i / 10
-        m.caixa("bloco_escuro", (.62 * e * math.cos(a), .62 * e * math.sin(a), -.05), (.26 * e, .24 * e, .24 * e), .06, torto=30)
-    for i in range(6):
-        a = 6.283 * i / 6
-        m.viga("watchtower_lenha", (.42 * e * math.cos(a), .42 * e * math.sin(a), .02), (-.05 * math.cos(a), -.05 * math.sin(a), .62 * e), .11 * e)
-    m.cil("watchtower_brasa", (0, 0, .02), .4 * e, .3 * e, .08, 12)
-    for x, y, r, h, v in ((0, 0, .26, 1.25, .2), (.18, -.05, .17, .8, -.2), (-.18, .02, .18, .7, .15), (.02, -.18, .15, .6, .1)):
-        watchtower.lingua(m, x * e, y * e, .12, r * e, h * e, v, x * 9)
+    for i in range(11):
+        a = 6.283 * i / 11
+        mapa._rocha(m, .60 * e * math.cos(a), .60 * e * math.sin(a), -.03, m.r.uniform(.24, .38) * e)
+    for i in range(7):
+        a = 6.283 * i / 7 + m.r.uniform(-.3, .3)
+        rolico(m, "hist_carvao" if i % 2 else "hist_casca", (.46 * e * math.cos(a), .46 * e * math.sin(a), .02), (-.05 * math.cos(a), -.05 * math.sin(a), m.r.uniform(.42, .62) * e), .055 * e, n=7)
+    m.cil("watchtower_brasa", (0, 0, .02), .34 * e, .26 * e, .06, 12)
+    m.cil("hist_carvao", (0, 0, .0), .52 * e, .40 * e, .05, 14)
+    for x, y, r, h, v in ((0, 0, .17, 1.05, .2), (.15, -.05, .11, .72, -.25), (-.15, .02, .12, .62, .2), (.02, -.15, .10, .5, .1), (.08, .12, .09, .85, -.15)):
+        watchtower.lingua(m, x * e, y * e, .10, r * e, h * e, v, x * 9)
 
 
 def faz_citadela(sc, c):
     watchtower._materiais()
+    _materiais_do_acampamento()
     k = c["terreno"]["predio"]
-    Carimbo(palicada(), "palicada").em(0, 0, .08, 0, k)
-    fogo = um(fogueira, 4, "fogueira")
+    liso(um(lambda m: m.g.update(palicada().g), 1, "palicada"), 40).em(0, 0, .08, 0, k)
+    fogo = liso(um(fogueira, 4, "fogueira"), 40)
     fogo.em(0, -.4 * k, .1, 0, 1.35)
     lampada(sc, 0, -1.4, 2.0, 520, raio=.4)
-    tenda = um(barraca, 6, "barraca")
-    for x, y, g in ((-7.8, -13.2, 60), (8.4, -13.4, 118), (11.4, -10.4, 130)):
-        tenda.em(x, y, chao(c, x, y) - .03, g, 1.75)
-    fogo.em(5.0, -15.2, chao(c, 5, -15.2), 0, .95)
-    lampada(sc, 5.0, -15.5, 1.5, 170, raio=.3)
+    for i, (x, y, g) in enumerate(((-7.8, -13.2, 60), (8.4, -13.4, 118), (11.4, -10.4, 130))):
+        liso(um(barraca, 6 + i, f"barraca{i}"), 50).em(x, y, chao(c, x, y) - .03, g, 1.75)
+    fogo.em(5.0, -15.2, chao(c, 5, -15.2), 0, .85)
+    lampada(sc, 5.0, -15.5, 1.5, 190, raio=.3)
     um(lambda m: m.carroca(0, 0, 0), 7, "carroca").em(-3.7, -15.2, chao(c, -3.7, -15.2), 205, 1.7)
-    toco = um(lambda m: (m.cil("madeira", (0, 0, -.1), .30, .25, .45, 12), m.cil("watchtower_lenha", (0, 0, .35), .24, .24, .01, 12)), 8, "toco")
-    import cidade
-    gente = [Carimbo(cidade.PECAS[f"folk_{q}"]["modelo"](), "gente" + q) for q in "abcd"]
-    for i, x, y, g in ((2, .5, -12.8, 95), (3, -.7, -14.6, 84), (0, .9, -16.3, 92), (1, 3.4, -14.6, -25), (0, 6.6, -14.6, 200), (1, -.5, -19.2, 88)):
-        gente[i].em(x, y, chao(c, x, y), g, 1.45)
-    for x, y in ((-10.2, -17.5), (-13, -11), (12.8, -16.5), (3.2, -20), (-6.2, -20.5), (15, -9.5)):
-        toco.em(x, y, chao(c, x, y), x * 31, 1.5)
+
+    def toco(m):
+        casca(m, "hist_casca", [((0, 0, -.1), .44, .42), ((0, 0, .08), .34, .33), ((0, 0, .34), .29, .30)], 14, .25, em_pe=True)
+        casca(m, "hist_lavrada", [((0, 0, .33), .275, .285), ((.01, 0, .36), .27, .28)], 14, .25, em_pe=True)
+    tocos = [liso(um(toco, 8 + i, f"toco{i}"), 40) for i in range(3)]
+    for i, (x, y) in enumerate(((-10.2, -17.5), (-13, -11), (12.8, -16.5), (3.2, -20), (-6.2, -20.5), (15, -9.5))):
+        tocos[i % 3].em(x, y, chao(c, x, y), x * 31, R_(i, .95, 1.4))
+    um(lambda m: rolico(m, "hist_casca", (-1.1, 0, .16), (1.1, 0, .2), .20, .17, 12), 12, "tronco").em(6.5, -16.9, chao(c, 6.5, -16.9), 35, 1.)
+    gente = (                                    # os que chegam sobem para o portão, de costas para a câmera; giro 180
+        (.55, -12.6, 176, 1.08, dict(tunica="hist_la_parda", passo=.85, curva=.07, fardo="lona")),
+        (-.75, -14.6, 188, 1.02, dict(tunica="hist_la_azul", manto=None, saia=True, capuz=True, passo=.5, bracos="leva", fardo="la")),
+        (1.0, -16.4, 183, 1.1, dict(tunica="hist_la_crua", passo=.9, curva=.05, chapeu=True, cajado=True, fardo="la")),
+        (-.5, -19.2, 178, 1.08, dict(tunica="hist_la_escura", manto="hist_la_ruiva", passo=.8, curva=.04, cabelo="hist_cabelo")),
+        (3.35, -14.6, 70, 1.08, dict(tunica="hist_la_verde", bracos="aquece", cabelo="hist_grisalho", curva=.05)),
+        (6.55, -14.3, -62, 1.04, dict(tunica="hist_la_ruiva", manto="hist_la_parda", saia=True, bracos="aquece")))
+    for i, (x, y, g, e, k) in enumerate(gente):
+        liso(um(lambda m: pessoa(m, **k), 200 + i, f"gente{i}"), 60).em(x, y, chao(c, x, y) - .01, g, e)
     B = ((.50, .55, .60), (.80, .82, .83))
     for i, (x, y, z, w, h, f) in enumerate(((-24, 20, 3.2, 62, 9, .65), (26, 26, 4.2, 66, 11, .7), (0, 46, 6, 120, 16, .75), (-10, 74, 11, 170, 24, .7), (31, -5, 1.4, 30, 5, .4), (-30, -6, 1.4, 30, 5, .4))):
         fumaca(sc, x, y, z, w, h, B, f, 30 + i, faixa=True, escala=2.2)
     fumaca(sc, .5, 1.0, 2.6, 7, 13, ((.42, .44, .47), (.66, .67, .69)), .55, 41, .2, escala=2.6)
 
 
-# ------------------------------------------------------------------ 3. a forja
-def forja(m):
-    """Forja de pedra: boca alta em arco e chaminé baixa na ponta, fora da silhueta da espada."""
-    W, alto, topo = 3.7, 4.55, 5.44                         # boca, com o fecho do arco e o alto da parede
-    for s_ in (-1, 1):
-        m.caixa("pedra", (3.0 + s_ * (W / 2 + .575), 0, 0), (1.15, 1.5, topo), .002)     # quase sem chanfro: a emenda com o arco aparecia
-        for i in range(12):
-            m.caixa("bloco", (3.0 + s_ * (W / 2 + 1.15 - (.28 if i % 2 else .2)), -.72, i * .45), (.56 if i % 2 else .40, .2, .43), .03)
-    arco = [(3.0 + W / 2 * math.cos(math.pi * i / 16), alto - W / 2 + W / 2 * math.sin(math.pi * i / 16)) for i in range(17)]
-    for (xa, za), (xb, zb) in zip(arco, arco[1:]):
-        m.prisma("pedra", [(xb, zb), (xa, za), (xa, topo), (xb, topo)], -.75, .75, .5)
-    with m.em(3.0, -.75):
-        m.moldura(W, alto, .36, .14)
-    m.caixa("bloco", (3.0, 0, 5.44), (6.5, 2.0, .28), .05)
-    m.caixa("hist_fuligem", (3.0, .95, 0), (6.0, .4, 5.4), .04)
-    m.caixa("bloco_escuro", (3.0, -.15, 0), (3.9, 1.9, 1.15), .06)
-    for i in range(2):
-        m.caixa("pedra_escura", (3.0, .1, 5.72 + i * .3), (5.4 - i * .7, 1.7 - i * .1, .3), .05)
-    m.caixa("pedra_escura", (.42, .3, 5.6), (1.0, 1.1, 1.0), .04)
-    m.caixa("bloco_escuro", (.42, .3, 6.6), (1.25, 1.35, .18), .05)
-    for _ in range(110):
-        q = m.r.uniform(.12, .32)
-        m.caixa(m.r.choice(("watchtower_brasa", "watchtower_brasa", "hist_carvao")), (3.0 + max(-1.5, min(1.5, m.r.gauss(0, .75))), -.2 + m.r.gauss(0, .25), 1.1 + m.r.uniform(0, .2)), (q, q, q * .7), .03, torto=45)
-    for x, r, h in ((3.0, .62, 3.1), (2.3, .48, 2.3), (3.75, .5, 2.5), (1.8, .32, 1.4), (4.25, .32, 1.5)):
-        watchtower.lingua(m, x, 0, 1.2, r, h, .2 if x < 3 else -.2, x)
+def R_(i, a, b):
+    """Sorteio fixo entre a e b para o item i."""
+    return random.Random(i * 7 + 3).uniform(a, b)
 
 
-def lamina(m, comp=4.1):
-    """A lâmina ancestral: guarda na origem, ponta em +Z, com fio, mesa e sulco, guarda curva, punho de couro com cordão e pomo dourado."""
-    L = [(0, .235), (.10, .235), (.16, .255), (comp * .3, .235), (comp * .6, .205), (comp * .86, .175), (comp, .02)]
-    sulco = comp * .66
-    for f in (-1, 1):
-        for q in (-1, 1):
-            for (z0, w0), (z1, w1) in zip(L, L[1:]):
-                p = lambda w, z: [(q * w, 0, z), (q * w * .68, f * .046, z), (q * .058, f * .064, z)]
-                A, B = p(w0, z0), p(w1, z1)
-                m.faces("hist_fio", [A[0], A[1], B[1], B[0]], [(0, 1, 2, 3)], tom=.9)              # chanfro do fio
-                m.faces("hist_lamina", [A[1], A[2], B[2], B[1]], [(0, 1, 2, 3)], tom=.7)
-            m.faces("hist_sulco", [(q * .058, f * .064, 0), (0, f * .030, 0), (0, f * .030, sulco - .3), (0, f * .064, sulco), (q * .058, f * .064, sulco - .3)], [(0, 1, 2, 3, 4)], tom=.4)
-            m.faces("hist_lamina", [(q * .058, f * .064, sulco - .3), (0, f * .064, sulco), (0, f * .064, comp), (q * .058, f * .064, comp)], [(0, 1, 2, 3)], tom=.7)
-        for k in range(3):                                   # losangos de ouro no sulco, a marca do reino
-            z, e = .42 + k * .34, .052
-            m.faces("ouro", [(0, f * .070, z - 2.1 * e), (e, f * .070, z), (0, f * .070, z + 2.1 * e), (-e, f * .070, z)], [(0, 1, 2, 3)], tom=.7)
-    m.caixa("ouro", (0, 0, -.18), (.60, .27, .25), .07)
-    m.prisma("ouro", [(-.20, .04), (.20, .04), (0, .30)], -.085, .085, .7)
-    for q in (-1, 1):
-        A = [(q * (.26 + .30 * i), 0, -.05 + .021 * i ** 2) for i in range(5)]
-        for i, (a, b) in enumerate(zip(A, A[1:])):
-            tec.deitado(m, "ouro", a, b, .115 - .012 * i, .103 - .012 * i, 20)
-            m.bola("ouro", b, .104 - .012 * i, 20)
-        m.bola("ouro", (A[-1][0] + q * .05, 0, A[-1][2] + .02), .125, 24)
-        tec.deitado(m, "ouro", (q * .33, 0, -.05), (q * .39, 0, -.045), .135, .135, 20)
-    m.bola("azul", (0, -.125, -.055), (.105, .06, .105), 20, .9)
-    m.cil("hist_couro", (0, 0, -1.16), .098, .122, 1.0, 24, tom=.5)
-    voltas, n = 9, 150
-    H = [(.118 * math.cos(6.283 * voltas * i / n), .118 * math.sin(6.283 * voltas * i / n), -1.12 + .92 * i / n) for i in range(n + 1)]
-    for i, (a, b) in enumerate(zip(H, H[1:])):               # cordão enrolado no couro
-        r = .92 + .10 * i / n
-        m.viga("hist_cordao", (a[0] * r, a[1] * r, a[2]), (b[0] * r, b[1] * r, b[2]), .026, .5)
-    for z in (-.21, -1.19):
-        m.cil("ouro", (0, 0, z), .145, .145, .055, 24)
-    m.bola("ouro", (0, 0, -1.38), (.215, .15, .215), 28)
-    m.cil("ouro", (0, 0, -1.66), .05, .07, .10, 16)
-    m.bola("azul", (0, -.13, -1.38), (.105, .055, .105), 20, .9)
-
-
-def _ferro():
-    """Ferro de oficina: manchas de carepa e de ferrugem, brilho desigual, riscos, mossas e a quina clara de tanto uso."""
-    for nome, cor, gasto in (("hist_ferro", (.185, .195, .215), .0), ("hist_ferro_gasto", (.36, .37, .40), .35)):
-        if nome in bpy.data.materials:
-            continue
-        mat = bpy.data.materials.new(nome)
-        mat.use_nodes = True
-        N = Nos(mat)
-        pos = N.n("TexCoord").outputs["Object"]
-        r = lambda e, d=5., v=pos: N.n("TexNoise", Vector=v, Scale=e, Detail=d, Roughness=.62).outputs[0]
-        risco = lambda s, giro: N.faixa(r(1., 2., N.n("Mapping", i0=pos, Rotation=(0., giro, .3), Scale=s).outputs[0]), .655, .70)
-        c = N.mistura(N.faixa(r(2.1), .36, .66), esc(cor, .55), esc(cor, 1.5))
-        c = N.mistura(N.faixa(r(3.7, 6.), .56, .72, 0., .55 - gasto), c, (.115, .050, .022))
-        riscos = N.conta("MAXIMUM", risco((2.2, 2.2, 48.), .62), risco((2.6, 2.6, 60.), .25))
-        c = N.mistura(N.conta("MULTIPLY", riscos, .28), c, (.42, .43, .45))
-        geo = N.n("NewGeometry").outputs["Normal"]
-        viva = N.n("VectorMath", {"operation": "DOT_PRODUCT"}, i0=N.n("Bevel", {"samples": 8}, Radius=.055).outputs[0], i1=geo).outputs["Value"]
-        quina = N.conta("MULTIPLY", N.faixa(viva, .985, .90), N.faixa(r(5.), .34, .58, .25, 1.))
-        c = N.mistura(quina, c, (.66, .67, .70))
-        mossa = N.faixa(N.n("TexVoronoi", Vector=pos, Scale=4.6, Randomness=1.).outputs[0], .0, .30)
-        alto = N.conta("ADD", N.conta("MULTIPLY", mossa, .5), N.conta("SUBTRACT", N.conta("MULTIPLY", r(9.), .8), N.conta("MULTIPLY", riscos, .15)))
-        rug = N.conta("SUBTRACT", N.faixa(r(4.4), .34, .66, .34, .74), N.conta("MULTIPLY", quina, .14))
-        b = N.n("BsdfPrincipled", Base_Color=c, Metallic=.55, Roughness=rug, Normal=N.n("Bump", Strength=.45, Distance=.05, Height=alto).outputs[0])
-        N.n("OutputMaterial", i0=b.outputs[0])
-
-
-def bigorna(m):
-    """Bigorna sobre cepo, com a espada de pé, a ponta cravada no aço."""
-    m.cil(tec.V, (0, 0, 0), 1.36, 1.22, 1.0, 32, tom=.5)
-    A = "hist_ferro"
-    for z, r0, r1, h in ((.28, 1.365, 1.335, .2), (.72, 1.305, 1.275, .16)):             # aros, com a emenda rebitada
-        m.cil(A, (0, 0, z), r0, r1, h, 48, False)
-        for g in (-101, -95, -62, -20, 25, 160, 205):
-            r = math.radians(g)
-            m.bola(A, (r1 * 1.012 * math.cos(r), r1 * 1.012 * math.sin(r), z + h / 2), .036, 10)
-    m.caixa(A, (0, 0, 1.0), (2.1, 1.35, .36), .08)
-    m.prisma(A, [(-.8, 1.34), (.8, 1.34), (.62, 1.48), (.52, 1.75), (.62, 1.98), (.8, 2.12), (-.8, 2.12), (-.62, 1.98), (-.52, 1.75), (-.62, 1.48)], -.45, .45)
-    m.caixa(A, (-.15, 0, 2.05), (2.7, 1.25, .58), .07)
-    m.caixa("hist_ferro_gasto", (-.15, 0, 2.60), (2.64, 1.19, .10), .03)                 # a mesa, polida pelo martelo
-    C = ((1.12, 2.33, .43), (1.35, 2.35, .40), (1.58, 2.39, .32), (1.80, 2.45, .21), (1.96, 2.51, .10), (2.02, 2.535, .035))
-    n = 40                                                                               # chifre curto, numa malha só: não alcança o escudo
-    P = [(x, r * math.cos(6.28318 * i / n), z + r * math.sin(6.28318 * i / n)) for x, z, r in C for i in range(n)]
-    m.faces(A, P, [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i) for k in range(len(C) - 1) for i in range(n)] + [tuple((len(C) - 1) * n + i for i in range(n))], tom=.5)
-    m.caixa("hist_carvao", (-.1, 0, 2.66), (.62, .24, .05), .01)     # a fenda que a lâmina abriu
-    antes = m.M
-    m.M = antes @ Matrix.Translation((-.1, 0, 6.75)) @ Matrix.Rotation(math.pi, 4, "Y") @ Matrix.Scale(1.16, 4)
-    lamina(m, 4.0)
-    m.M = antes
-
-
-def liso(k, graus=34):
-    """Alisa o que é redondo e mantém viva a quina."""
-    k.me.shade_smooth()
-    k.me.set_sharp_from_angle(angle=math.radians(graus))
-    return k
-
-
-def escudo_no_cavalete(m):
-    for s_ in (-1, 1):
-        m.viga("tec_viga", (s_ * .95, -.32, 0), (s_ * .42, .30, 3.35), .17)
-    m.viga("tec_viga", (0, 1.25, 0), (0, .34, 3.3), .17)
-    m.viga("tec_viga", (-.62, .30, 3.2), (.62, .30, 3.2), .17)
-    m.caixa("tec_viga_clara", (0, -.36, .62), (2.0, .42, .16), .03)
-    m.viga("tec_viga", (0, -.2, .66), (0, 1.0, .66), .12)
-    with m.em(0, -.18, .78):
-        escudo_liso(m)
-
-
-def faz_guarda(sc, c):
-    watchtower._materiais()
-    chao = Malha(2)
-    chao.faces("calcada", [(-40, -30, 0), (40, -30, 0), (40, 14, 0), (-40, 14, 0)], [(0, 1, 2, 3)])
-    castelo.criar(chao)
-    _ferro()
-    liso(um(bigorna, 5, "bigorna")).em(0, 0, 0, -10, 1.)
-    um(forja, 6, "forja").em(-3.0, 5.6, 0)
-
-    def muralha(m):
-        for x in (-14, -9.2, -4.4, .4, 5.2, 10):
-            m.muro((x, 0), (x + 4.8, 0), 2.55, .8)
-        for x in (-5.2, 5.2):
-            with m.em(x, -.1):
-                m.torre_q(1.9, 4.7)
-                with m.em(0, -.95, 3.4):
-                    m.janela(.34, .7, acesa=True)
-        for x in (-2.75, 2.75):
-            with m.em(x, -.42):
-                m.estandarte(.72, 1.55, 2.38)
-    um(muralha, 7, "muralha").em(0, 9.5, 0, 0, 2.05)
-    for x, y, z, w, cor, lado in ((-11, -9, 6.5, 420, (.60, .74, 1.), 5.), (10, -10, 5, 200, (1., .50, .22), 4.)):      # o aço precisa do que refletir
-        ob = bpy.data.objects.new("painel", bpy.data.lights.new("painel", "AREA"))
-        ob.data.energy, ob.data.color, ob.data.size, ob.location = w, cor, lado, (x, y, z)
-        ob.rotation_euler = (Vector((0, 0, 4.4)) - ob.location).to_track_quat("-Z", "Y").to_euler()
-        ob.visible_camera = False
-        sc.collection.objects.link(ob)
-    esc_ = liso(um(escudo_no_cavalete, 9, "escudo"))
-    esc_.em(-3.35, .7, 0, 17, .94)
-    esc_.em(3.85, .9, 0, -17, .94)
-    fogo = um(lambda m: watchtower.braseiro(m, .8, 1.75), 10, "braseiro")
-    pe = um(lambda m: (m.caixa("bloco_escuro", (0, 0, 0), (1.5, 1.5, .3), .06), m.caixa("pedra", (0, 0, .3), (1.05, 1.05, 1.5), .05), m.caixa("bloco", (0, 0, 1.8), (1.35, 1.35, .22), .05)), 11, "pe")
-    for x in (-5.6, 5.6):
-        pe.em(x, 3.3, 0, 0, 1.)
-        fogo.em(x, 3.3, 2.0, 0, 1.15)
-        lampada(sc, x, 2.9, 4.5, 700, raio=.5)
-    lampada(sc, 0, 4.3, 3.2, 1500, raio=.7)
-    fumaca(sc, -1.4, 6.0, 6.6, 9, 10, ((.020, .022, .035), (.075, .065, .080)), .8, 61, .25, escala=2.8)
-    lampada(sc, -4.5, -7, 8.5, 300, (.50, .66, 1.), 1.8)
-    faisca = um(lambda m: [m.caixa("watchtower_brasa", (m.r.gauss(0, 1.5), m.r.gauss(0, .5), m.r.uniform(1.6, 6.8)), (.035,) * 3, .004) for _ in range(46)], 12, "faiscas")
-    faisca.em(0, 3.6, 0)
-
-
-def escudo_liso(m):
-    """O brasão do Quartel em azul, sem as espadas, encostado para trás."""
-    q = Malha(4)
-    barracks.brasao(q, 2.1, 2.7, aro="tec_aco_claro", campo="azul")
-    antes = m.M
-    m.M = antes @ Matrix.Translation((0, 0, 1.36)) @ Matrix.Rotation(math.radians(-13), 4, "X")
-    # as espadas são as faces atrás de y = -.1 ou fora do contorno do escudo
-    for mat, (V, F, U, T) in q.g.items():
-        pos = 0
-        v, f, u, t = m.g.setdefault(mat, ([], [], [], []))
-        base = len(v)
-        v += [tuple(m.M @ Vector(p)) for p in V]
-        for i, face in enumerate(F):
-            uv, pos = U[pos:pos + len(face)], pos + len(face)
-            if mat in ("barracks_aco", "barracks_sulco", "barracks_aco_escuro", "madeira") or (mat == "ouro_pano" and max(abs(V[j][0]) for j in face) > .5):
-                continue
-            f.append(tuple(base + j for j in face))
-            u += uv
-            t.append(T[i])
-    m.M = antes
-
-
-# ------------------------------------------------------------------ 4 e 5. o reino aberto e o Palácio
+# ------------------------------------------------------------------ o reino aberto e o Palácio
 def faz_reino(sc, c):
     B = ((.78, .54, .40), (1.0, .76, .54))
     for i, (x, y, z, w, h, f) in enumerate(((-50, 135, 4, 170, 13, .42), (60, 185, 7, 240, 22, .5))):
@@ -889,23 +865,23 @@ def faz_reino(sc, c):
 def faz_entrada(sc, c):
     """Janelas acesas, braseiros no portão e o último claro do dia só sobre o castelo: a serra e o céu ficam escuros."""
     watchtower._materiais()
-    for nome, forca in (("vidro", 1.15),):
-        mat = bpy.data.materials.get(nome)
-        if mat:
-            no = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-            for elo in list(no.inputs["Emission Color"].links):
-                mat.node_tree.links.remove(elo)
-            no.inputs["Emission Color"].default_value, no.inputs["Emission Strength"].default_value = (1., .30, .022, 1), forca
+    mat = bpy.data.materials["mapa_vidro"]       # umas janelas mais acesas que outras: há gente em parte dos cômodos
+    N = Nos.__new__(Nos)
+    N.t = mat.node_tree
+    no = next(n for n in N.t.nodes if n.type == "BSDF_PRINCIPLED")
+    quarto = N.n("TexNoise", Vector=N.n("NewGeometry").outputs["Position"], Scale=.42, Detail=0.).outputs[0]
+    no.inputs["Emission Color"].default_value = (1., .34, .055, 1)
+    N.t.links.new(N.faixa(quarto, .36, .58, .5, 2.7), no.inputs["Emission Strength"])
     k, g = c["terreno"]["predio"], math.radians(c["terreno"]["giros"][0])
     lugar = lambda x, y: (k * (x * math.cos(g) - y * math.sin(g)), k * (x * math.sin(g) + y * math.cos(g)))
     fogo = um(lambda m: watchtower.braseiro(m, .8, 1.7), 10, "braseiro")
     for s_ in (-1, 1):
         x, y = lugar(s_ * 1.05, -3.75)
         fogo.em(x, y, chao(c, x, y), 0, 1.15)
-        lampada(sc, x, y - .2, 3.2, 900, (1., .46, .14), .5)
-    for (x, y, z, w) in ((*lugar(0, -4.6), 9, 900), (*lugar(4.6, 0), 7, 700)):
+        lampada(sc, x, y - .2, 3.2, 1500, (1., .46, .14), .5)
+    for (x, y, z, w) in ((*lugar(0, -4.6), 9, 900), (*lugar(4.6, 0), 7, 700), (-3.6, -22, 8, 1100), (1.5, -36, 10, 900)):      # as duas últimas acompanham o começo da estrada
         lampada(sc, x, y, z, w, (1., .62, .30), 1.5)
-    for (x, y, z), w, cor in (((-46, -58, 30), 84000, (1., .72, .46)), ((52, -50, 34), 30000, (.46, .62, 1.))):
+    for (x, y, z), w, cor in (((-46, -58, 30), 50000, (1., .70, .44)), ((52, -50, 34), 38000, (.46, .62, 1.))):
         ob = bpy.data.objects.new("claro", bpy.data.lights.new("claro", "SPOT"))
         ob.data.energy, ob.data.color, ob.data.shadow_soft_size = w, cor, 2.
         ob.data.spot_size, ob.data.spot_blend, ob.location = math.radians(34), 1., (x, y, z)
@@ -914,59 +890,42 @@ def faz_entrada(sc, c):
 
 
 CENAS = {
-    "fallen-empire": dict(
-        descricao="O ocaso do velho império: o Palácio em ruína depois do incêndio, com a torre partida, o telhado queimado, o estandarte rasgado, a agulha azul no chão e o trono entre cinzas, sob a tempestade.",
-        px=INTRO, camera=(0, -40, 7.5), alvo=(.6, 0, 6.6), fov=44, alcance=(9, 420), faz=faz_ruina, exposicao=.35,
-        sol=(-.75, -.42, .50), sol_forca=2.3, sol_cor=(.86, .84, .92), sol_mole=9,
-        horizonte=(.27, .235, .235), brilho=(.72, .35, .15), brilho_em=(.35, 1, .02), brilho_foco=14, topo=(.050, .062, .088), topo_em=.36,
-        nuvens=(.36, .60), nuvem_sombra=(.035, .042, .060), nuvem_luz=(.25, .235, .255), nuvem_escala=1.0, nuvem_forca=.95,
-        luz_baixa=(.42, .36, .36), luz_alta=(.42, .52, .72), luz=.55, nevoa=(.0042, .006, 5., 30),
-        terreno=dict(semente=7, predio=2.25, castelos=[("clareira", 0, 0)], clareira=4.6, estrada=1.6, neve=99, mata_ate=170, soltas=0, moitas=0, pedras=60, tufos=500,
-                     serras=[([(-110, 130), (-60, 150), (-20, 165)], 42, 36, 7), ([(30, 170), (75, 150), (120, 130)], 46, 38, 7)],
-                     matas=[(-44, 38, 20, 14), (48, 44, 20, 16)], pinhal=.6, manchas=[(0, 0, 60, (.095, .088, .066), .62, .5), (0, -3, 19, (.060, .054, .050), .93, .55)])),
+    "fallen-empire": CENAS_RUINA["fallen-empire"],
     "misty-citadel": dict(
         descricao="A cidadela na névoa: a primeira paliçada de toras num desfiladeiro, com cabanas de colmo, torre de vigia, fogueira e as tendas dos refugiados, entre pinheiros e montanhas, de manhã cedo.",
-        px=INTRO, camera=(0, -44, 15.5), alvo=(0, 4, 5.2), fov=44, alcance=(12, 420), faz=faz_citadela, exposicao=.2,
-        sol=(-.80, .10, .48), sol_forca=4.6, sol_cor=(1., .78, .52), sol_mole=6,
+        px=INTRO, camera=(0, -44, 15.5), alvo=(0, 4, 5.2), fov=44, alcance=(12, 420), faz=faz_citadela, exposicao=.32,
+        sol=(-.80, -.26, .46), sol_forca=6.2, sol_cor=(1., .78, .52), sol_mole=6,
         horizonte=(.58, .63, .67), brilho=(1.0, .82, .60), brilho_em=(-.55, 1, .15), brilho_foco=7, topo=(.30, .42, .56), topo_em=.5,
         nuvens=(.50, .74), nuvem_sombra=(.48, .54, .60), nuvem_luz=(.92, .86, .78), nuvem_forca=.6,
         luz_baixa=(.62, .62, .62), luz_alta=(.55, .68, .90), luz=.62, nevoa=(.0044, .0125, 5., 36),
         terreno=dict(semente=12, predio=1.75, castelos=[("clareira", 0, 0)], clareira=5.6, estrada=1.4, neve=30, mata_ate=190, soltas=50, moitas=60, pedras=70, tufos=2200, copa=2.2, arvore=1.25,
                      serras=[([(-70, 20), (-52, 55), (-38, 95), (-30, 135)], 50, 30, 9), ([(74, 26), (56, 60), (42, 100), (34, 140)], 54, 30, 9), ([(-50, 215), (0, 235), (50, 215)], 70, 50, 5)],
                      matas=[(-30, 10, 15, 26), (31, 12, 15, 26), (0, 42, 34, 20), (-27, -20, 10, 9), (28, -22, 10, 9)], estradas=[[(1.5, -46), (.6, -30), (0, -18), (0, -9), (0, 2)]], pinhal=1.2, subida=.55, manchas=[(0, -1, 9.5, (.20, .150, .088), .9, .3), (4.5, -14, 4.5, (.20, .150, .088), .7, .6), (-6, -14, 3.6, (.20, .150, .088), .6, .6)])),
-    "royal-guard": dict(
-        descricao="A guarda e a lâmina ancestral: noite no pátio da forja, a espada de guarda dourada cravada na bigorna diante do fogo, entre escudos azuis em cavaletes e braseiros, com a muralha e os estandartes atrás.",
-        px=INTRO, camera=(0, -16.4, 4.6), alvo=(0, 0, 4.5), fov=42, alcance=(9, 100), faz=faz_guarda, exposicao=.1,
-        sol=(-.62, -.55, .56), sol_forca=.32, sol_cor=(.66, .74, 1.), sol_mole=8,
-        horizonte=(.075, .050, .085), brilho=(.34, .115, .055), brilho_em=(.35, 1, .04), brilho_foco=9, topo=(.007, .014, .046), topo_em=.42,
-        nuvens=(.46, .70), nuvem_sombra=(.012, .016, .040), nuvem_luz=(.13, .060, .075), nuvem_forca=.8,
-        luz_baixa=(.42, .34, .36), luz_alta=(.24, .36, .74), luz=.13, nevoa=(.002, .006, 3., 18)),
+    "royal-guard": CENAS_RUINA["royal-guard"],
     "open-realm": dict(
         descricao="A conquista do mundo: o castelo azul em primeiro plano ao nascer do sol, com o rio, as estradas, as matas e os castelos rivais, verde e vermelho, até a serra no horizonte.",
-        px=INTRO, camera=(2, -60, 26), alvo=(2, 8, 9.2), fov=46, alcance=(18, 620), faz=faz_reino, exposicao=.18, disco=(5.5, 3.6, 1.9),
-        sol=(-.82, .20, .40), sol_forca=5.0, sol_cor=(1., .72, .42), sol_mole=2,
-        horizonte=(.80, .52, .40), brilho=(1.8, .92, .36), brilho_em=(-.157, 1, .020), brilho_foco=22, topo=(.13, .29, .60), topo_em=.30,
+        px=INTRO, camera=(2, -60, 26), alvo=(2, 8, 9.2), fov=46, alcance=(18, 620), faz=faz_reino, exposicao=.50, disco=(4.2, 2.9, 1.6), disco_em=(.99978, .99994),
+        sol=(-.90, .20, .40), sol_forca=9.8, sol_cor=(1., .74, .45), sol_mole=2,
+        horizonte=(.80, .52, .40), brilho=(1.8, .92, .36), brilho_em=(-.157, 1, .035), brilho_foco=22, topo=(.13, .29, .60), topo_em=.30,
         nuvens=(.50, .72), nuvem_sombra=(.52, .44, .50), nuvem_luz=(1.15, .80, .58), nuvem_forca=.75,
-        luz_baixa=(.74, .58, .48), luz_alta=(.42, .58, .92), luz=.66, nevoa=(.0021, .0014, 9., 70), nevoa_escala=.02,
+        luz_baixa=(.82, .60, .44), luz_alta=(.62, .62, .74), luz=1.05, nevoa=(.0021, .0014, 9., 70), nevoa_escala=.02,
         terreno=dict(semente=9, predio=2.35, castelos=[("player", 0, 0), ("other", 34, 52), ("ally", -31, 74)], giros=[-32, -50, -20], clareira=4.2, estrada=1.5, neve=24, mata_ate=330, soltas=260, moitas=130, pedras=60, tufos=2400, copa=2.3, arvore=1.1, capim_ate=95,
                      serras=[([(-190, 210), (-130, 250), (-70, 275), (-20, 300)], 62, 52, 9), ([(30, 300), (90, 270), (150, 235), (200, 200)], 68, 56, 9)],
-                     colinas=[(-62, 40, 18, 14), (70, 110, 22, 18)],
                      matas=[(-34, 12, 13, 17), (-2, 112, 20, 13), (58, 34, 13, 17), (-78, 92, 24, 26), (70, 150, 34, 22), (30, -16, 9, 9), (-20, 160, 36, 16)],
-                     rios=[([(40, 300), (22, 190), (4, 140), (-14, 92), (11, 60), (15, 34), (27, 12), (22, -14), (32, -40), (30, -80)], 2.4, 3.4)],
+                     rios=[([(40, 300), (22, 190), (4, 140), (-14, 92), (11, 60), (15, 34), (27, 12), (21.5, -14), (28, -40), (27, -80)], 2.6, 4.6)],
                      estradas=[[(-60, -26), (-34, -22), (-14, -17), (-6.4, -10.5), (-4, -6.5)], [(-14, -17), (-18, 2), (-17, 24), (-21, 42), (-29, 58), (-31, 67)], [(-17, 24), (0, 30), (17, 35), (28, 41), (32, 46)]])),
     "gate": dict(
         descricao="A entrada: o Palácio do jogo inteiro no começo da noite, com as janelas acesas e braseiros no portão, no fim da estrada, com mata dos lados, a serra ao fundo e o céu azul escuro, limpo, onde ficam o logo e o título.",
-        px=ENTRADA, camera=(0, -74, 10.5), alvo=(0, 0, 5.6), fov=34, alcance=(14, 520), faz=faz_entrada, exposicao=.12, ceu_escuro=(.45, .08),
-        sol=(-.70, -.50, .60), sol_forca=.24, sol_cor=(.56, .70, 1.), sol_mole=4,
+        px=ENTRADA, camera=(0, -74, 10.5), alvo=(0, 0, 5.6), fov=34, alcance=(14, 520), faz=faz_entrada, exposicao=.12, azul=1.15, ceu_escuro=(.45, .08),
+        sol=(-.70, -.50, .60), sol_forca=.85, sol_cor=(.56, .70, 1.), sol_mole=4,
         horizonte=(.016, .032, .085), brilho=(.18, .070, .031), brilho_em=(.12, 1, -.02), brilho_foco=30, brilho_forca=.8, topo=(.0040, .011, .040), topo_em=.26,
         nuvens=(.50, .76), nuvem_sombra=(.006, .012, .034), nuvem_luz=(.012, .020, .046), nuvem_forca=.3, nuvem_escala=.8,
-        luz_baixa=(.30, .30, .42), luz_alta=(.22, .34, .72), luz=.20, nevoa=(.0060, .004, 7., 84),
-        terreno=dict(semente=15, predio=2.45, castelos=[("player", 0, 0)], giros=[-24], clareira=5.4, estrada=1.7, neve=26, mata_ate=230, soltas=0, moitas=90, pedras=40, tufos=3000, copa=2.3, arvore=1.35,
-                     serras=[([(-120, 150), (-75, 175), (-30, 200)], 50, 42, 7), ([(20, 205), (60, 180), (110, 150)], 56, 46, 7)],
+        luz_baixa=(.30, .30, .42), luz_alta=(.22, .34, .72), luz=.30, nevoa=(.0060, .004, 7., 84),
+        terreno=dict(semente=15, talude=1.9, predio=2.37, castelos=[("player", 0, 0)], giros=[-24], clareira=5.4, estrada=1.7, neve=19, neve_cor=(.37, .41, .49), mata_ate=230, soltas=0, moitas=90, pedras=40, tufos=3000, copa=2.3, arvore=1.35,
+                     serras=[([(-120, 150), (-75, 175), (-30, 200)], 34, 42, 7), ([(20, 205), (60, 180), (110, 150)], 38, 46, 7)],
                      matas=[(-27, 8, 12, 26), (28, 10, 12, 26), (0, 46, 44, 18), (-22, -30, 8, 12), (23, -28, 8, 12)],
                      estradas=[[(9, -84), (6, -62), (3, -44), (-3.5, -26), (-4.6, -14), (-2.7, -6.2)]])),
 }
-
 
 def renderizar(nome, a):
     t = time.time()

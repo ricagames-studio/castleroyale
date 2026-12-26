@@ -16,7 +16,7 @@ REINO = dict(
     descricao="Um pedaço do reino: o primeiro castelo do jogador, de telhado azul, a estrada que cruza o rio por uma ponte até o portão, a mata e a serra ao fundo.",
     px=(1152, 720), larg=44., centro=1., semente=14, passo=.11, predio=2.45, clareira=3.6, arvore=1.15, copa=2.2, estrada=1.35, neve=5.6,
     borda=[(0, -2.5, 21.2, 17.2)],
-    serras=[([(-15, 5.5), (-12.5, 8), (-10.5, 9.5)], 13.5, 6.4, 4), ([(-1.5, 10), (3, 10.5), (8, 10), (12, 8)], 16.3, 7., 4)],
+    serras=[([(-15, 5.5), (-12.5, 8), (-10.5, 9.5)], 14., 6.4, 4), ([(-1.5, 10.8), (3, 11.3), (8, 10.8), (12, 8.8)], 21.6, 7., 4)], talude=3.,
     matas=[(-14.5, -.5, 7, 6), (17, 1, 4.5, 8)],
     rios=[([(-4, 20), (-6.5, 13), (-4.5, 8), (-6.5, 3.5), (-5.5, -1), (-8.5, -6), (-8, -11), (-3, -16), (-1, -26)], .7, 2.2)],
     estradas=[[(-26, -9.5), (-17, -9.5), (-8.7, -7.5), (-3, -8.8), (-.4, -7.3), (1.2, -5.5), (2.2, -4.5)]],
@@ -27,27 +27,12 @@ ALFA = 4                 # abaixo disto o pixel vira transparente puro
 FOLGA = .02              # margem máxima em cada lado, em parte da imagem
 
 
-PINHOS = (3.4, .95), (4.2, 1.05), (5., 1.1), (3.8, .85)      # altura e raio dos pinheiros de atlas.montar
-
-
 def montar(c, *resto):
-    """A cena de atlas.montar com dois acertos que só aparecem num recorte pequeno, visto de perto."""
-    import math
+    """A cena de atlas.montar sem o capim que só incomoda num recorte pequeno, visto de perto."""
     import numpy as np
     bpy = atlas.bpy
     sc = original(c, *resto)
-    # o pinheiro ganha um miolo com o contorno da copa: contra o céu, o fundo claro passava entre as folhas
-    perfil = lambda t: .84 * math.sin(min(1, t * 2.6 + .28) * math.pi / 2) * (1 - t) ** .62 * 1.12
-    passos = [i / 14 for i in range(15)]
-    miolos = [atlas.um(lambda m: [m.cil("folha_escura_miolo", (0, 0, .12 + h * t), max(.02, r * perfil(t)), max(.02, r * perfil(u)), h * (u - t), 12) for t, u in zip(passos, passos[1:])],
-                       1, f"miolo{i}") for i, (h, r) in enumerate(PINHOS)]
-    tufos = []
-    for ob in list(bpy.data.objects):
-        nome = ob.data.name if ob.type == "MESH" else ""
-        if nome.startswith("pinho"):
-            miolos[int(nome[5:])].em(*ob.location, math.degrees(ob.rotation_euler.z), tuple(ob.scale))
-        elif nome.startswith("tufo"):
-            tufos.append(ob)
+    tufos = [ob for ob in bpy.data.objects if ob.type == "MESH" and ob.data.name.startswith("tufo")]
     # cada tufo cobre 3 unidades: perto da água, da estrada, do muro ou da borda, sobraria capim no ar
     x, y = np.array([ob.location[:2] for ob in tufos]).T
     g = atlas.Lugar(c).em(x, y)
@@ -61,9 +46,33 @@ def montar(c, *resto):
 original, atlas.montar = atlas.montar, montar
 
 
+def palacio_velho():
+    """O palácio de nível 1 com a pedra, a ardósia e o pano gastos do castelo do jogador no Mundo.
+
+    Aqui ele aparece maior que no mapa: telha e fiada menores mantêm a obra na escala de gente."""
+    from castelos_mapa import chao, vestir
+    from predios import barracks
+    telhas = atlas.castelo.MalhaGasta.telhas
+
+    class Miuda(atlas.castelo.MalhaGasta):
+        def telhas(self, mat, a, b, c, d, tw=.2, th=.26, *resto, **k):
+            telhas(self, mat, a, b, c, d, tw * .62, th * .62, *resto, **k)
+    original_, atlas.castelo.MalhaGasta = atlas.castelo.MalhaGasta, Miuda
+    try:
+        m = atlas.castelo.palacio_1()
+    finally:
+        atlas.castelo.MalhaGasta = original_
+    antes = set(m.g)
+    chao(m, -.35, 2.55, 12)
+    for terra in [k for k in m.g if k not in antes and "batida" in k]:       # a mancha de terra do mapa cobriria a estrada
+        del m.g[terra]
+    barracks.pedra_velha("mapa_pedra", (.92, .84, .66), (.56, .46, .34), (.13, .105, .075), .40, .19)      # fiada fina; vestir mantém o que já existe
+    return vestir(m, "azul")
+
+
 def renderizar(a):
     import mapa
-    mapa.PECAS["map_castle_inicio"] = dict(modelo=mapa.castelo("palace-level-1", {}, "Castelo inicial"))
+    mapa.PECAS["map_castle_inicio"] = dict(modelo=palacio_velho)
     atlas.CENAS["realm"] = REINO
     atlas.renderizar("realm", a)
 

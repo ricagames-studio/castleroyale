@@ -46,10 +46,12 @@ python3 tools/blender/montagem.py mapa MAPA apps/mobile/assets/map   # map_sprit
 
 ```bash
 nice -n 10 $B -b --python-exit-code 1 -P tools/blender/atlas.py -- tudo --super 2 --amostras 32 --saida ATLAS
+nice -n 10 $B -b --python-exit-code 1 -P tools/blender/atlas.py -- terrain-atlas-cutout --super 2 --amostras 64 --saida ATLAS   # a folha dos terrenos pede mais amostras
 python3 tools/blender/atlas.py fechar ATLAS apps/mobile/assets/map   # reduz, comprime e grava os .prompt.md
 ```
 
 - O desenho de cada lugar está em `MUNDO`, `REGIAO`, `CASTELOS` e `TERRENOS`: pontos da serra, dos rios e das estradas, elipses de mata e de colina, posição dos castelos.
+- Chaves opcionais da cena: `talude` é a maior inclinação que a rocha aguenta (padrão 2,3; menor, a serra fica menos aguda), `alto` multiplica a altura das colinas e `lombo` troca os morros redondos por dorsos compridos, nesse tamanho.
 - Onde a estrada corta um rio, a ponte `map_bridge_we` entra sozinha, girada e na medida do rio.
 - Os recortes (`borda`) se desfazem na grama e não precisam de cor atrás em nenhum tema.
 - Os três castelos estão em `castelos_mapa.py` (o de aliado parte de `aliado.py`), e o mapa, a folha da cidade e o Atlas usam os mesmos modelos. A diferença entre os três é a silhueta: ponta no meio (seu), torre quadrada no meio (outro), duas torres com o meio baixo (aliado).
@@ -61,7 +63,7 @@ python3 tools/blender/atlas.py fechar ATLAS apps/mobile/assets/map   # reduz, co
 `reino.py` faz a ilustração da tela de escolha do mundo com a cena de `atlas.py` e o palácio de nível 1. O desenho está em `REINO`.
 
 ```bash
-nice -n 10 $B -b --python-exit-code 1 -P tools/blender/reino.py -- --super 2 --amostras 64 --saida REINO
+nice -n 10 $B -b --python-exit-code 1 -P tools/blender/reino.py -- --super 2 --amostras 48 --saida REINO
 python3 tools/blender/reino.py fechar REINO apps/mobile/assets/onboarding   # reduz, comprime, grava o .prompt.md e confere a folga
 ```
 
@@ -70,7 +72,7 @@ python3 tools/blender/reino.py fechar REINO apps/mobile/assets/onboarding   # re
 
 ## Introdução e entrada
 
-`historia.py` faz as quatro cenas da introdução e a da entrada, em `apps/mobile/assets/story/`, com o terreno de `atlas.py`, o Palácio e as peças dos prédios. A câmera é em perspectiva e baixa; luz, céu, neblina e terreno de cada cena estão em `CENAS`.
+`historia.py` faz as quatro cenas da introdução e a da entrada, em `apps/mobile/assets/story/`, com o terreno de `atlas.py`, o Palácio e as peças dos prédios. A câmera é em perspectiva e baixa; luz, céu, neblina e terreno de cada cena estão em `CENAS`. O Palácio em ruína (`fallen-empire`) e a lâmina na forja (`royal-guard`) ficam em `historia_ruina.py`, que `historia.py` importa.
 
 ```bash
 nice -n 10 $B -b --python-exit-code 1 -P tools/blender/historia.py -- tudo --escala 1 --amostras 72 --saida HISTORIA

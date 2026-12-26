@@ -12,8 +12,8 @@ COR = {
     "ware_tabua": (.14, .085, .050),
     "ware_viga": (.105, .060, .033),
     "ware_vao": (.013, .010, .008),
-    "ware_estopa": (.68, .56, .37),
-    "ware_estopa_velha": (.50, .38, .22),
+    "ware_estopa": (.94, .77, .50),
+    "ware_estopa_velha": (.80, .63, .40),
     "ware_caixa": (.62, .38, .16),
     "ware_caixa_viga": (.36, .185, .075),
     "ware_barril": (.40, .18, .07),
@@ -27,14 +27,14 @@ TIPO = {"ware_laje": "telha", "ware_parede": "pedra", "ware_cunhal": "bloco", "w
 def tinta():
     """Laje de pedra com líquen, alvenaria manchada, tábua escura e estopa clara, que faz a carga ler de longe."""
     velho.envelhecer()
-    velho.telha_velha("ware_laje", ((.125, .117, .100), (.250, .235, .200), (.360, .338, .285), (.285, .255, .205), (.480, .452, .385)), .55, (.42, .38, .25))
+    velho.telha_velha("ware_laje", ((.105, .094, .078), (.200, .182, .150), (.285, .260, .212), (.230, .200, .158), (.370, .340, .282)), .55, (.34, .30, .20))
     velho.pedra_velha("ware_parede", *COR["ware_parede"], .40, .19)
     velho.bloco_velho("ware_cunhal", COR["ware_cunhal"])
     tabua_velha("ware_tabua", ((.045, .026, .015), (.100, .060, .035), (.150, .096, .056), (.125, .098, .072), (.200, .140, .086)), .2)
     velho.madeira_velha("ware_viga", COR["ware_viga"], (.16, .13, .10))
-    velho.madeira_velha("ware_caixa", (.40, .25, .125), (.36, .30, .225))
-    velho.madeira_velha("ware_caixa_viga", (.27, .16, .080), (.27, .22, .165))
-    velho.madeira_velha("ware_barril", (.27, .135, .062), (.24, .185, .13))
+    velho.madeira_velha("ware_caixa", (.72, .46, .22), (.60, .48, .33))
+    velho.madeira_velha("ware_caixa_viga", (.40, .235, .11), (.36, .28, .20))
+    velho.madeira_velha("ware_barril", (.42, .205, .085), (.34, .24, .16))
     velho.madeira_velha("ware_corda", (.55, .43, .26), (.45, .37, .26))
     velho.pano_velho("ware_estopa", COR["ware_estopa"])
     velho.pano_velho("ware_estopa_velha", COR["ware_estopa_velha"])
@@ -42,6 +42,11 @@ def tinta():
 
 
 # ------------------------------------------------------------------ carga
+def ampliada(m, x, y, k):
+    """A carga do pátio é o sinal do tipo: cresce k vezes a partir do canto (x, y), encostado no prédio."""
+    return m.em(x * (1 - k), y * (1 - k), 0, 0, k)
+
+
 def caixote(m, x, y, z=0, s=.5, rot=0):
     """Caixote de tábuas com moldura e diagonal nas faces."""
     with m.em(x, y, z, rot):
@@ -340,12 +345,13 @@ def armazem_1():
             engradado(m, .62, -.30, .10, .46, 3)
     lajes(m, -1.75, -.45, -2.98, -1.15)
     lajes(m, .35, 2.7, -1.7, -.55)
-    engradado(m, 1.55, -.95, 0, .52, 8)
-    engradado(m, 2.12, -.86, 0, .46, -6)
-    engradado(m, 1.66, -.90, .52, .38, 20)
-    sacaria(m, .80, -1.45, 2, 2, 3, 4)
-    barril(m, 1.72, -1.60, 0, .21, .56)
-    barril(m, 2.20, -1.50, 0, .21, .56)
+    with ampliada(m, .45, -.70, 1.28):
+        engradado(m, 1.55, -.95, 0, .52, 8)
+        engradado(m, 2.12, -.86, 0, .46, -6)
+        engradado(m, 1.66, -.90, .52, .38, 20)
+        sacaria(m, .80, -1.45, 2, 2, 3, 4)
+        barril(m, 1.72, -1.60, 0, .21, .56)
+        barril(m, 2.20, -1.50, 0, .21, .56)
     m.arbusto(2.35, 2.35, .27)
     capim(m, 5.6, 150, lambda x, y: (-2.5 < x < 1.4 and y > -1.4) or (-1.9 < x < -.2 and y < 0) or (.2 < x < 2.8 and -2 < y < 1.6))
     return m
@@ -383,15 +389,16 @@ def armazem_2():
                 barril(m, x, y, .10, .20, .54)
     lajes(m, -2.0, -.45, -2.98, -1.65)
     lajes(m, .30, 2.75, -2.5, -.3)
-    sacaria(m, .85, -1.75, 2, 2, 4, 3)
-    sacaria(m, 2.25, -.55, 1, 2, 3, 0)
-    engradado(m, 1.75, -1.15, 0, .54, 6)
-    engradado(m, 1.78, -1.75, 0, .50, -8)
-    engradado(m, 1.76, -1.42, .54, .42, 18)
-    barril(m, 2.35, -1.45, 0, .21, .56)
-    barril(m, 2.38, -1.95, 0, .21, .56)
-    saca_em_pe(m, 1.35, -2.35, 0, .17, .44)
-    saca_em_pe(m, 1.75, -2.40, 0, .18, .38, True)
+    with ampliada(m, .35, -.45, 1.20):
+        sacaria(m, .85, -1.75, 2, 2, 4, 3)
+        sacaria(m, 2.25, -.55, 1, 2, 3, 0)
+        engradado(m, 1.75, -1.15, 0, .54, 6)
+        engradado(m, 1.78, -1.75, 0, .50, -8)
+        engradado(m, 1.76, -1.42, .54, .42, 18)
+        barril(m, 2.35, -1.45, 0, .21, .56)
+        barril(m, 2.38, -1.95, 0, .21, .56)
+        saca_em_pe(m, 1.35, -2.35, 0, .17, .44)
+        saca_em_pe(m, 1.75, -2.40, 0, .18, .38, True)
     m.arbusto(2.5, 2.45, .22)
     capim(m, 5.6, 100, lambda x, y: (x < 1.5 and y > -1.9) or (-2.1 < x < -.3 and y < 0) or (.2 < x and y > -2.6))
     return m
@@ -438,16 +445,17 @@ def armazem_3():
             ancora(m, -1.37, 2.0)
     lajes(m, -2.0, -.45, -2.98, -1.85)
     lajes(m, .30, 2.78, -2.6, .1)
-    sacaria(m, .72, -.42, 2, 2, 5, 0)
-    sacaria(m, .80, -1.55, 2, 2, 4, -3)
-    engradado(m, 1.68, -.42, 0, .54, 4)
-    engradado(m, 1.70, -1.02, 0, .54, -5)
-    engradado(m, 1.70, -.70, .54, .44, 14)
-    engradado(m, 2.28, -.55, 0, .46, 9)
-    for x, y in ((1.70, -1.68), (2.18, -1.50), (2.42, -1.05), (2.12, -2.00)):
-        barril(m, x, y, 0, .21, .56)
-    saca_em_pe(m, 1.35, -2.28, 0, .17, .44)
-    saca_em_pe(m, 1.74, -2.36, 0, .18, .38, True)
+    with ampliada(m, .20, .05, 1.20):
+        sacaria(m, .72, -.42, 2, 2, 5, 0)
+        sacaria(m, .80, -1.55, 2, 2, 4, -3)
+        engradado(m, 1.68, -.42, 0, .54, 4)
+        engradado(m, 1.70, -1.02, 0, .54, -5)
+        engradado(m, 1.70, -.70, .54, .44, 14)
+        engradado(m, 2.28, -.55, 0, .46, 9)
+        for x, y in ((1.70, -1.68), (2.18, -1.50), (2.42, -1.05), (2.12, -2.00)):
+            barril(m, x, y, 0, .21, .56)
+        saca_em_pe(m, 1.35, -2.28, 0, .17, .44)
+        saca_em_pe(m, 1.74, -2.36, 0, .18, .38, True)
     capim(m, 5.6, 70, lambda x, y: x < .4 or y > -2.6)
     return m
 

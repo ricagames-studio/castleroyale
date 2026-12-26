@@ -1,14 +1,13 @@
 # hospital-level-3.png
 
-Hospital caiado de dois andares em U, telha de barro, frontão alto com cruz verde no topo e três tendas brancas.
+Hospital de pedra caiada de dois andares em U, com sineira, estandarte de cruz verde na empena, alpendre de catres e duas tendas.
 
 - **Origem:** modelo e materiais procedurais, sem imagem gerada por IA, sem malha nem textura de terceiros
-- **Script:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `169c11a5b90eaa02`), `CastleRoyale/tools/blender/predios/hospital.py` (SHA-256 começa em `a4bf5141235223c1`)
-- **Commit:** `a0c1963`
+- **Script:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `8b4dc0b7457411eb`), `CastleRoyale/tools/blender/predios/hospital.py` (SHA-256 começa em `6bce21e3f6e52960`)
+- **Commit:** `1c71653` mais alterações ainda não commitadas nesses scripts; vale o SHA-256
 - **Blender:** 5.2.1 LTS, Cycles na GPU, denoise OpenImageDenoise
-- **Data:** 2026-12-25
+- **Data:** 2026-12-26
 - **Parâmetros:** `hospital-level-3 --res 512 --super 2 --amostras 24 --saida PASTA`
 - **Saída:** 512x512 RGBA, renderizado em 1024x1024 e reduzido; sombra no alfa
-- **Tempo do render:** 28.9 s
-- **Pós-processamento:** `tools/blender/montagem.py` regrava o PNG otimizado; acima de 240 KB arredonda a cor para 6 bits por canal, sem mexer no alfa
-- **Sombra:** em 2026-12-26 a sombra projetada passou a se desfazer aos poucos antes da borda, sem render novo: o alfa foi refeito com `esvair` e `suave` de `tools/blender/castelo.py`, sobre a máscara do objeto renderizada com o script indicado acima (1024x1024, 12 amostras, CPU). Os pixels opacos não mudaram
+- **Tempo do render:** 34.6 s
+- **Pós-processamento:** `tools/blender/montagem.py` regrava o PNG otimizado; acima de 240 KB arredonda a cor para 6 bits por canal, sem mexer no alfa; depois, recompressão sem perda com Pillow (`compress_level=9, compress_type=1`)

@@ -1,27 +1,63 @@
-"""Tesouraria: cofre redondo e atarracado, porta de cofre circular com volante e trincos, cobertura baixa de ouro velho e moedas gigantes empilhadas."""
+"""Tesouraria: casa-forte de pedra com telhado de bronze e cumeeira dourada, porta chapeada de ferro e baús abertos, sacas e barras de ouro na entrada."""
 import math
 
-from mathutils import Matrix
+import bpy
+from mathutils import Matrix, Vector
 
-from castelo import Malha, capim, lajes
+from castelo import Malha, capim, esc, lajes
+from predios import barracks as velho
+from predios.embassy import cunhais
 
+# tes_ouro_velho, tes_moeda*, tes_latao, moeda e pilha também são usados por tecnologias.py
 COR = {
     "tes_ouro_velho": (.55, .33, .055),
-    "tes_nervura": (.24, .125, .02),
     "tes_moeda": (.95, .58, .09),
     "tes_moeda_borda": (.62, .32, .035),
-    "tes_aco": (.085, .092, .105),
-    "tes_aco_claro": (.17, .18, .20),
     "tes_moeda_fundo": (.78, .43, .05),
     "tes_latao": (.90, .50, .07),
-    "tes_volante": (.62, .64, .66),
-    "tes_arca": (.26, .105, .04),
+    "tes_pedra": ((.66, .58, .45), (.43, .37, .28), (.14, .115, .085)),
+    "tes_cunhal": (.66, .58, .45),
+    "tes_bronze": (.21, .135, .055),
+    "tes_cume": (.84, .46, .040),
+    "tes_chapa": (.075, .074, .076),
+    "tes_cravo": (.27, .26, .25),
+    "tes_porta": (.120, .058, .028),
+    "tes_bau": (.235, .105, .045),
+    "relevo_tes_estopa": (.60, .46, .28),
+    "tes_corda": (.36, .25, .13),
+    "tes_tesouro": (1.0, .55, .024),
+    "tes_barra": (1.0, .54, .026),
 }
-TIPO = {"tes_ouro_velho": "metal", "tes_arca": "madeira"}
+TIPO = {"tes_ouro_velho": "metal", "tes_pedra": "pedra", "tes_cunhal": "bloco", "tes_bronze": "telha", "tes_porta": "madeira", "tes_bau": "madeira",
+        "tes_corda": "madeira"}
 
 
-def circulo(r, cz=0, n=36, cx=0):
-    return [(cx + r * math.cos(2 * math.pi * i / n), cz + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+def tinta():
+    """Pedra clara e gasta, bronze escurecido e ferro; o ouro dos baús é a única coisa que brilha."""
+    velho.envelhecer()
+    velho.pedra_velha("tes_pedra", *COR["tes_pedra"], .48, .235)
+    velho.bloco_velho("tes_cunhal", COR["tes_cunhal"])
+    velho.telha_velha("tes_bronze", ((.125, .070, .020), (.205, .118, .028), (.285, .170, .040), (.225, .125, .026), (.360, .225, .058)), .20, (.17, .22, .13))
+    for b in bpy.data.materials["tes_bronze"].node_tree.nodes:
+        if b.type == "BSDF_PRINCIPLED":                              # chapa batida, não tabuinha
+            b.inputs["Metallic"].default_value, b.inputs["Roughness"].default_value = .55, .42
+        if b.type == "BUMP":
+            b.inputs["Strength"].default_value = .10
+    velho.metal_velho("tes_cume", COR["tes_cume"], (.36, .165, .024), .45, .42)
+    velho.metal_velho("tes_chapa", COR["tes_chapa"], (.125, .060, .032), .4, .55)
+    velho.metal_velho("tes_cravo", COR["tes_cravo"], (.17, .10, .06), .4, .5)
+    velho.madeira_velha("tes_porta", COR["tes_porta"], (.13, .10, .075))
+    velho.madeira_velha("tes_bau", COR["tes_bau"], (.20, .145, .095))
+    velho.pano_velho("relevo_tes_estopa", COR["relevo_tes_estopa"])
+    for n, k in (("tes_tesouro", .26), ("tes_barra", .16)):         # brilho próprio fraco: a sombra do baú apagava o ouro
+        N = velho.novo(n)
+        if N:
+            a = COR[n]
+            c = N.mistura(N.n("Attribute", {"attribute_name": "tom"}).outputs["Fac"], esc(a, .55), esc(a, 1.08))
+            ao = N.n("AmbientOcclusion", {"samples": 8}, Distance=.10).outputs["AO"]
+            c = N.mistura(N.faixa(ao, .25, .90, .75, 0.), c, (.22, .070, .004))
+            b = N.n("BsdfPrincipled", Base_Color=c, Roughness=.36, Metallic=.45, Emission_Color=c, Emission_Strength=k)
+            N.n("OutputMaterial", i0=b.outputs[0])
 
 
 def moeda(m, x, y, z, r=.42, h=.13):
@@ -38,197 +74,296 @@ def pilha(m, x, y, n, r=.42, h=.135, z=0, solto=.05):
         moeda(m, x + m.r.uniform(-q, q), y + m.r.uniform(-q, q), z + i * h, r, h - .012)
 
 
-def moeda_encostada(m, x, y, r=.42, rot=0, incl=22):
-    """Moeda quase em pé: apoia a borda de baixo no chão e inclina para trás (+Y local)."""
-    antes = m.M
-    m.M = antes @ Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(rot), 4, "Z") @ Matrix.Rotation(math.radians(90 - incl), 4, "X") @ Matrix.Translation((0, r, 0))
-    moeda(m, 0, 0, 0, r, .12)
-    m.M = antes
-
-
-def arca(m, x, y, rot=0, w=1.05, d=.66, h=.5):
-    """Arca aberta, cheia de moedas, boca para -Y local e tampa erguida atrás."""
-    with m.em(x, y, 0, rot):
-        m.caixa("tes_arca", (0, 0, 0), (w, d, h), .03, .6)
-        for q in (-1, 0, 1):
-            m.caixa("tes_latao", (q * (w / 2 - .09), 0, 0), (.1, d + .05, h + .02), .012)
-        m.caixa("tes_latao", (0, -d / 2 - .04, h * .5), (.2, .07, .22), .02)
-        arco = [(d * .5 * math.cos(math.pi * i / 10), d * .42 * math.sin(math.pi * i / 10)) for i in range(11)]
-        antes = m.M                       # tampa em meia-cana, tombada para trás sobre a dobradiça
-        m.M = antes @ Matrix.Translation((0, d / 2, h)) @ Matrix.Rotation(math.radians(-78), 4, "X") @ Matrix.Translation((0, -d / 2, 0)) @ Matrix.Rotation(math.radians(90), 4, "Z")
-        m.prisma("tes_arca", arco, -w / 2, w / 2, .5)
-        for q in (-1, 0, 1):
-            c = q * (w / 2 - .09)
-            m.prisma("tes_latao", [(a * 1.05, b * 1.07) for a, b in arco], c - .05, c + .05)
-        m.M = antes
-        for i in range(16):
-            a, b = (i % 6 - 2.5) * .15, (i // 6 - 1) * .17
-            moeda(m, a + m.r.uniform(-.04, .04), b + m.r.uniform(-.03, .03), h - .02 + .05 * (i % 3) + (.07 if abs(a) < .3 else 0), .15, .06)
-
-
-def porta_cofre(m, D):
-    """Porta redonda de aço no plano y=0: quatro trincos grossos na borda, dobradiças e volante de aro grosso com três raios. Centro em z=0."""
-    r = D / 2
-    m.prisma("escuro", circulo(r * 1.05), -.02, .03)
-    m.prisma("tes_aco", circulo(r), -.2, 0, .55)
-    m.prisma("tes_aco", circulo(r * .86), -.25, -.18, .6)
-    for i in range(4):                                     # trincos: entram no bloco de pedra
+# ------------------------------------------------------------------ tesouro
+def monte(m, w, d, h, z, n):
+    """Moedas amontoadas numa base w x d, mais altas no meio, com uma ou outra em pé."""
+    m.bola("tes_tesouro", (0, 0, z), (w * .47, d * .47, h * .86), 16, .25)
+    for i in range(n):
+        a, k = i * 2.39996, math.sqrt((i + .5) / n)
+        x, y = w * .46 * k * math.cos(a), d * .46 * k * math.sin(a)
         antes = m.M
-        m.M = antes @ Matrix.Rotation(-math.pi / 2 * (i + .5), 4, "Y")
-        m.caixa("tes_latao", (r * .99, -.2, -r * .15), (r * .36, .24, r * .30), .03, .6)
+        m.M = antes @ Matrix.Translation((x, y, z + h * math.sqrt(max(0, 1 - k * k)) * .88)) @ Matrix.Rotation(m.r.uniform(-.6, .6) - y / d * 1.1, 4, "X") @ Matrix.Rotation(m.r.uniform(-.5, .5) + x / w * 1.1, 4, "Y")
+        m.cil("tes_tesouro", (0, 0, 0), .070, .070, .026, 12, tom=m.r.uniform(.45, 1))
         m.M = antes
-    for s in (-1, 1):                                      # dobradiças à esquerda
-        m.caixa("tes_aco", (-r * 1.1, -.12, s * r * .30 - r * .1), (r * .34, .26, r * .2), .02, .3)
-    m.cil("tes_aco", (-r * 1.22, -.16, -r * .5), r * .085, r * .085, r, 12, tom=.2)
-    # volante: perto da porta, para o aro não se deslocar do centro na vista de cima
-    y, R, e = -.40, r * .47, r * .085
-    n, k = 40, 12
-    V = [((R + e * math.cos(b)) * math.cos(a), y + e * math.sin(b), (R + e * math.cos(b)) * math.sin(a))
-         for a in (2 * math.pi * i / n for i in range(n)) for b in (2 * math.pi * j / k for j in range(k))]
-    F = [(i * k + j, i * k + (j + 1) % k, (i + 1) % n * k + (j + 1) % k, (i + 1) % n * k + j) for i in range(n) for j in range(k)]
-    m.faces("tes_volante", V, F, tom=.7)
+
+
+def bau(m, x, y, rot=0, e=1., z=0):
+    """Baú de tábuas com cintas de ferro, tampa abaulada aberta para trás e moedas até a borda; boca para -Y local."""
+    w, d, h = .98, .62, .46
+    with m.em(x, y, z, rot, e):
+        for s in (-1, 1):
+            m.caixa("tes_chapa", (s * .36, 0, -.02), (.12, d * .9, .06), .01)
+        for i in range(3):
+            m.caixa("tes_bau", (0, 0, .03 + i * h / 3), (w, d, h / 3 - .008), .015)
+        for q in (-1, 0, 1):
+            m.caixa("tes_chapa", (q * (w / 2 - .07), 0, .02), (.085, d + .04, h), .01)
+            for z0 in (.12, .34):
+                m.bola("tes_cravo", (q * (w / 2 - .07), -d / 2 - .025, z0), .022, 6)
+        m.caixa("tes_cume", (0, -d / 2 - .035, h * .52), (.17, .04, .20), .015)
+        m.caixa("tes_chapa", (0, -d / 2 - .058, h * .60), (.035, .012, .07), .002)
+        for s in (-1, 1):
+            m.viga("tes_chapa", (s * (w / 2 + .03), -.12, h * .66), (s * (w / 2 + .03), .12, h * .66), .035)
+        arco = [(d * .5 * math.cos(math.pi * i / 10), .235 * math.sin(math.pi * i / 10)) for i in range(11)]
+        antes = m.M
+        m.M = antes @ Matrix.Translation((0, d / 2, h + .03)) @ Matrix.Rotation(math.radians(-122), 4, "X") @ Matrix.Translation((0, -d / 2, 0)) @ Matrix.Rotation(math.radians(90), 4, "Z")
+        m.prisma("tes_bau", arco, -w / 2, w / 2, .5)
+        for q in (-1, 0, 1):
+            c = q * (w / 2 - .07)
+            m.prisma("tes_chapa", [(a * 1.05, b * 1.08) for a, b in arco], c - .042, c + .042)
+        m.M = antes
+        with m.em(0, -.01):
+            monte(m, w * .96, d * .96, .25, h, 58)
+
+
+def barras(m, x, y, rot=0, base=3, z=.09, e=1.):
+    """Barras de ouro cruzadas em camadas sobre um estrado de madeira."""
+    with m.em(x, y, 0, rot, e):
+        for s in (-1, 0, 1):
+            m.caixa("tes_bau", (s * .24, 0, 0), (.11, .60, .05), .01)
+        for i in range(4):
+            m.caixa("tes_corda", (0, -.225 + .15 * i, .045), (.66, .125, .04), .008)
+        P = lambda c: [(c - .086, 0), (c + .086, 0), (c + .050, .100), (c - .050, .100)]
+        for k in range(base):
+            n = 3 if k < base - 1 else 2
+            with m.em(z=z + .104 * k, rot=90 * (k % 2)):
+                for i in range(n):
+                    m.prisma("tes_barra", P((i - (n - 1) / 2) * .205), -.29, .29, m.r.uniform(.25, 1))
+
+
+def saca(m, x, y, r=.19, h=.40, aberta=False):
+    """Saca de estopa: amarrada, ou de boca arregaçada e cheia de moedas."""
+    P = ((0, .86), (.10, 1.06), (.32, 1.14), (.55, 1.02), (.74, .74), (.86, .42)) if not aberta else ((0, .84), (.14, 1.04), (.5, 1.08), (.86, .96), (1, 1.05))
+    t = m.r.random()
+    for (a, p), (b, q) in zip(P, P[1:]):
+        m.cil("relevo_tes_estopa", (x, y, h * a), r * p, r * q, h * (b - a), 16, False, tom=t)
+    if aberta:
+        m.cil("relevo_tes_estopa", (x, y, h * .91), r * 1.15, r * 1.12, h * .12, 16, False, tom=.9)
+        with m.em(x, y):
+            monte(m, r * 2, r * 2, .12, h * .95, 22)
+    else:
+        m.cil("tes_corda", (x, y, h * .84), r * .48, r * .45, .04, 12)
+        m.cil("relevo_tes_estopa", (x, y, h * .90), r * .36, r * .62, h * .20, 11, tom=t)
+
+
+# ------------------------------------------------------------------ casa-forte
+def telhado(m, W, D, z, rh, o=.24, ponta=True):
+    """Telhado de quatro águas de telha de bronze, cumeeira em X, com espigões e cumeeira dourados e gastos."""
+    a, b = W / 2 + o, D / 2 + o
+    c = max(0, a - b)                                       # meia cumeeira
+    t = z + rh
+    m.caixa("tes_cunhal", (0, 0, z - .16), (W + .22, D + .22, .15), .03)
+    m.caixa("tes_chapa", (0, 0, z - .02), (2 * a - .04, 2 * b - .04, .05), .01)
+    A, B, C, E = (-a, -b, z), (a, -b, z), (a, b, z), (-a, b, z)
+    F, G = (-c, 0, t), (c, 0, t)
+    for q in ((A, B, G, F), (B, C, G, G), (C, E, F, F, ), (E, A, F, F)):
+        if q[0] is C:
+            q = (C, E, F, G)
+        m.telhas("tes_bronze", *q, .36, .44, .030, "tes_chapa", .006)      # chapas grandes de metal
+    up = lambda p, k=.045: (p[0], p[1], p[2] + k)
+    for p, q in ((A, F), (B, G), (C, G), (E, F)):
+        p, q = Vector(up(p)), Vector(up(q))
+        n = max(3, round((q - p).length / .42))
+        for i in range(n):
+            m.viga("tes_cume", p.lerp(q, i / n + .008), p.lerp(q, (i + 1) / n - .008), .105, m.r.random())
+        m.bola("tes_cume", tuple(p), .10, 10)
+    if c > .05:
+        m.cumeeira(up(F, .06), up(G, .06), "tes_cume", .17)
+        n = max(2, round(2 * c / .26))
+        for i in range(1, n):                               # crista recortada
+            x = -c + 2 * c * i / n
+            m.prisma("tes_cume", [(x - .07, t + .12), (x + .07, t + .12), (x, t + .30)], -.022, .022)
+    if ponta:
+        for p in {F, G}:
+            m.cil("tes_cume", (*p[:2], t + .04), .13, .07, .16, 12)
+            m.bola("tes_cume", (*p[:2], t + .28), .115, 12)
+            m.cil("tes_cume", (*p[:2], t + .36), .045, .005, .30, 10)
+
+
+def grade(m, w=.32, h=.46):
+    """Fresta funda com grade de ferro cravada, verga e peitoril de pedra."""
+    m.prisma("escuro", [(-w / 2, 0), (w / 2, 0), (w / 2, h), (-w / 2, h)], -.012, .02)
     for i in range(3):
-        a = -math.pi / 2 + 2 * math.pi * i / 3
-        m.viga("tes_volante", (0, y, 0), (R * math.cos(a), y, R * math.sin(a)), r * .15, .7)
-    m.prisma("tes_volante", circulo(r * .16, n=20), y - .08, -.25, .7)
+        m.caixa("tes_cravo", ((i - 1) * w * .30, -.06, -.02), (.034, .034, h + .04), .004)
+    for z in (.30, .70):
+        m.caixa("tes_cravo", (0, -.065, h * z), (w + .06, .026, .032), .004)
+    m.caixa("tes_cunhal", (0, -.03, h), (w + .28, .16, .14), .02)
+    m.caixa("tes_cunhal", (0, -.04, -.11), (w + .28, .18, .11), .02)
+    for s in (-1, 1):
+        m.caixa("tes_cunhal", (s * (w / 2 + .06), -.02, 0), (.11, .11, h), .015)
 
 
-def portal(m, D, prof, folga=.34):
-    """Bloco de cantaria encaixado no tambor, frente em y=0, com a porta redonda."""
-    W, z0 = D + 2 * folga + .2, .22
-    H = z0 + D + folga * 1.5
-    m.caixa("bloco_escuro", (0, prof / 2, 0), (W + .2, prof + .16, z0), .05)
-    m.caixa("bloco", (0, prof / 2, z0 - .02), (W, prof, H - z0), .05, .75)
-    for s in (-1, 1):                                      # cunhais
-        for i in range(max(3, round(H / .42))):
-            hh = (H - z0) / max(3, round(H / .42))
-            m.caixa("bloco", (s * (W / 2 - .06), .07, z0 + i * hh), (.3 if i % 2 else .22, .3, hh - .025), .03)
-    m.caixa("bloco", (0, prof / 2 - .02, H - .02), (W + .26, prof + .22, .2), .05, .9)
-    with m.em(0, 0, z0 + D / 2 + folga * .55):
-        porta_cofre(m, D)
-    return W, H
+def porta(m, w=1.0, h=1.45):
+    """Porta de duas folhas de carvalho chapeadas de ferro: cintas, cravos, ferrolho e cadeado, em arco de aduelas grossas."""
+    m.prisma("tes_porta", m.arco(w, h, 12), -.03, .02)
+    m.caixa("escuro", (0, -.034, 0), (.022, .012, h - .02), .002)
+    for s in (-1, 1):
+        for i in range(1, 3):
+            m.caixa("escuro", (s * i * w / 6, -.031, 0), (.010, .006, h - w * .28), .001)
+        for z in (.10, .36, .62):
+            m.caixa("tes_chapa", (s * w * .25, -.045, h * z), (w * .47, .035, .105), .008)
+            for i in range(4):
+                m.bola("tes_cravo", (s * w * (.07 + .12 * i), -.068, h * z + .052), .024, 6)
+        m.viga("tes_cravo", (s * .10, -.075, h * .45), (s * .10, -.075, h * .57), .032)
+    m.caixa("tes_cravo", (0, -.085, h * .50), (w * .74, .05, .065), .01)                 # ferrolho
+    m.caixa("tes_cume", (0, -.13, h * .385), (.16, .07, .17), .02)                       # cadeado
+    m.viga("tes_cravo", (-.05, -.13, h * .50), (-.05, -.13, h * .54), .03)
+    m.moldura(w, h, .24, .24, "tes_cunhal")
+    m.caixa("tes_cunhal", (0, -.16, h - .02), (.24, .24, .34), .03)
 
 
-def tambor(m, R, z, h, n, vaos=(), jan=.5, livre=0):
-    """Corpo redondo de pedra com pilastras, cintas de aço rebitadas e frestas gradeadas; livre = meia largura do portal, sem pilastras."""
-    m.cil("pedra", (0, 0, z), R + .04, R, h, 48)
-    for f in ((.16, .80) if h > 1 else (.4,)):
-        m.cil("tes_aco_claro", (0, 0, z + h * f), R + .07, R + .07, .16, 48, tom=.5)
-    for i in range(n):
-        a = 2 * math.pi * (i + .5) / n
-        if not (math.cos(a) > 0 and abs(R * math.sin(a)) < livre):
-            with m.em(rot=math.degrees(a)):
-                m.caixa("bloco", (0, -R - .06, z - .02), (.34, .3, h + .02), .04)
-                for f in ((.16, .80) if h > 1 else (.4,)):
-                    m.caixa("tes_aco_claro", (0, -R - .1, z + h * f), (.38, .28, .16), .02, .4)
-                    m.bola("tes_latao", (0, -R - .25, z + h * f + .08), .06, 8)
-        if i in vaos:
-            with m.em(rot=360 * i / n):
-                with m.em(0, -R - .02, z + h * .36):
-                    m.prisma("escuro", [(-.2, 0), (.2, 0), (.2, jan), (-.2, jan)], -.03, .1)
-                    for x in (-.11, 0, .11):
-                        m.caixa("tes_aco_claro", (x, -.05, 0), (.035, .04, jan), .005)
-                    m.caixa("bloco", (0, -.03, -.1), (.6, .2, .11), .02)
-                    m.caixa("bloco", (0, -.03, jan), (.6, .2, .13), .02)
+def corpo(m, W, D, H, pe=.55):
+    """Bloco de cantaria com embasamento em talude, cunhais e cinta de pedra."""
+    k = .17
+    a, b = W / 2, D / 2
+    V = [(-a - k, -b - k, 0), (a + k, -b - k, 0), (a + k, b + k, 0), (-a - k, b + k, 0), (-a, -b, pe), (a, -b, pe), (a, b, pe), (-a, b, pe)]
+    m.faces("pedra_escura", V, [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+    m.caixa("tes_pedra", (0, 0, .05), (W, D, H - .05), .03)
+    m.caixa("tes_cunhal", (0, 0, pe - .02), (W + .09, D + .09, .10), .025)
+    cunhais(m, W, D, pe + .08, H - pe - .20, ((-1, -1), (1, -1), (1, 1)))
 
 
-def cobertura(m, R0, z0, R1, z1, n=16):
-    """Cone baixo e truncado de chapas de ouro velho, com nervuras e beiral de pedra."""
-    m.cil("bloco", (0, 0, z0 - .17), R0 - .2, R0 - .04, .17, 48)
-    m.cil("tes_nervura", (0, 0, z0), R0, R0, .11, n, tom=.5)
-    p = lambda r, i, z: (r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n), z)
-    k = max(2, round((R0 - R1) / .42))
-    for i in range(n):
-        for j in range(k):
-            a, b = j / k, (j + 1) / k
-            q = lambda t, i, e=0: p(R0 + (R1 - R0) * t, i, z0 + .11 + (z1 - z0 - .11) * t + e)
-            m.faces("tes_ouro_velho", [q(a, i, .045), q(a, i + 1, .045), q(b, i + 1), q(b, i), q(a, i), q(a, i + 1)], [(0, 1, 2, 3), (4, 5, 1, 0)], tom=m.r.uniform(.4, .85))
-        m.viga("tes_nervura", q(0, i, .05), q(1, i, .05), .085, .5)
-        m.bola("tes_moeda", q(0, i, .03), .085, 8, .6)
+def ancora(m, x, z):
+    """Tirante de ferro em X que amarra a parede."""
+    for s in (-1, 1):
+        m.viga("tes_chapa", (x - .13, -.03, z - s * .13), (x + .13, -.03, z + s * .13), .05)
+    m.bola("tes_cravo", (x, -.055, z), .04, 8)
 
 
-def remate(m, z, n, r):
-    """Topo chato: moedas gigantes empilhadas, a de baixo maior."""
-    m.cil("tes_nervura", (0, 0, z - .06), r * 1.2, r * 1.14, .14, 24, tom=.5)
-    for i in range(n):
-        moeda(m, .04 * (-1) ** i, .03 * (-1) ** (i // 2), z + .08 + i * .2, r, .185)
+def torreao(m, x, y, s, h, rh):
+    """Torreão quadrado de canto com fresta gradeada e telhado de bronze."""
+    with m.em(x, y):
+        corpo(m, s, s, h)
+        for rot in (0, 90):
+            with m.em(rot=rot):
+                with m.em(0, -s / 2, h - .82):
+                    grade(m, .22, .42)
+        telhado(m, s, s, h, rh, .16)
 
 
-def piso(m, vao):
-    m.caixa("patio", (0, 0, -.02), (5.9, 5.9, .05), .02)
+def lote(m, vao):
+    m.caixa("terra_lote", (0, 0, -.02), (5.9, 5.9, .05), .02)
     m.meio_fio(5.9, vao=vao)
 
 
 def tesouraria_1():
-    """Cofre redondo e baixo, porta circular com volante, cobertura chata de ouro velho e duas pilhas de moedas."""
+    """Casa-forte baixa de pedra com telhado de bronze e cumeeira dourada, porta chapeada de ferro, baú aberto, sacas e barras de ouro."""
     m = Malha(801)
-    piso(m, (-1.3, .5))
-    cx, cy, R = -.4, .75, 1.65
-    with m.em(cx, cy):
-        m.cil("pedra_escura", (0, 0, 0), R + .22, R + .16, .24, 48)
-        tambor(m, R, .22, 2.1, 10, (1, 2, 3), .42, 1.1)
-        cobertura(m, R + .2, 2.46, .85, 2.9, 14)
-        remate(m, 2.92, 1, .74)
-        with m.em(0, -R - .42):
-            portal(m, 1.55, 1.1, .2)
-    lajes(m, -1.2, .4, -2.98, -1.5)
-    lajes(m, 1.0, 2.7, -2.3, -.5)
-    pilha(m, 1.75, -1.0, 6, .4)
-    pilha(m, 1.55, -1.85, 3, .4)
-    moeda(m, 2.3, -1.75, .06, .36)
-    m.arbusto(2.2, 1.0, .28)
-    m.arbusto(-2.4, -1.9, .26)
-    capim(m, 5.5, 170, lambda x, y: math.hypot(x - cx, y - cy) < 2.05 or (-1.4 < x < .6 and y < 0) or (.9 < x and -2.4 < y < -.4))
+    tinta()
+    lote(m, (-1.7, .1))
+    W, D, H, x0, y0 = 3.1, 2.7, 1.95, -.45, .75
+    with m.em(x0, y0):
+        corpo(m, W, D, H, .42)
+        telhado(m, W, D, H, 1.35)
+        with m.em(-.45, -D / 2):
+            m.caixa("tes_cunhal", (0, -.14, 0), (1.75, .5, .10), .03)
+            with m.em(0, -.05, .10):
+                porta(m, .92, 1.28)
+        with m.em(1.12, -D / 2, .95):
+            grade(m)
+        with m.em(W / 2, 0, 0, 90):
+            for x in (-.62, .62):
+                with m.em(x, 0, .95):
+                    grade(m)
+            ancora(m, 0, 1.18)
+    lajes(m, -1.65, .05, -2.98, -.95)
+    lajes(m, .35, 2.7, -2.5, -.85)
+    bau(m, 1.15, -1.36, 38, 1.16)
+    barras(m, 2.12, -1.05, 30, 4)
+    barras(m, .45, -2.12, 20, 3, e=.95)
+    saca(m, 1.55, -2.05, .21, .40, True)
+    saca(m, 2.05, -1.75, .20, .42)
+    saca(m, -1.98, -.95, .20, .42)
+    saca(m, -2.25, -1.28, .18, .36)
+    m.arbusto(2.35, 1.2, .26)
+    m.arbusto(-2.45, -2.2, .22)
+    capim(m, 5.5, 150, lambda x, y: (abs(x - x0) < 1.8 and y > -.8) or (-1.6 < x < .4 and y < 0) or (.3 < x and -2.6 < y < -.6))
     return m
 
 
 def tesouraria_2():
-    """Cofre mais alto e largo, porta maior, cobertura em dois lances com coroa de moedas, arca aberta e pilhas altas."""
+    """Casa-forte de dois pisos com torreão de canto, telhados de bronze de cumeeira dourada, porta de ferro, dois baús abertos, sacas e barras."""
     m = Malha(802)
-    piso(m, (-1.6, .7))
-    cx, cy, R = -.6, .65, 1.92
-    with m.em(cx, cy):
-        m.cil("pedra_escura", (0, 0, 0), R + .24, R + .17, .28, 48)
-        tambor(m, R, .26, 2.6, 12, (1, 2, 3, 4), .55, 1.35)
-        cobertura(m, R + .2, 3.03, 1.3, 3.42, 16)
-        tambor(m, 1.12, 3.34, .62, 8, jan=.3)
-        cobertura(m, 1.38, 4.13, .85, 4.36, 12)
-        remate(m, 4.38, 2, .74)
-        with m.em(0, -R - .42):
-            portal(m, 2.05, 1.2, .2)
-    lajes(m, -1.5, .6, -2.98, -1.8)
-    lajes(m, .95, 2.75, -2.7, -.1)
-    pilha(m, 2.1, -.55, 9, .4)
-    pilha(m, 1.95, -1.4, 5, .4)
-    pilha(m, 2.35, -2.2, 2, .36)
-    arca(m, 1.35, -2.1, 45, .95, .6, .45)
-    m.arbusto(2.45, 1.0, .26)
-    m.arbusto(-2.5, -2.1, .26)
-    capim(m, 5.5, 130, lambda x, y: math.hypot(x - cx, y - cy) < 2.4 or (-1.7 < x < .8 and y < 0) or (.8 < x and y < 0))
+    tinta()
+    lote(m, (-1.7, .3))
+    W, D, H, x0, y0 = 3.5, 3.0, 2.75, -.40, .85
+    with m.em(x0, y0):
+        corpo(m, W, D, H)
+        m.caixa("tes_cunhal", (0, 0, 1.72), (W + .08, D + .08, .10), .025)
+        telhado(m, W, D, H, 1.45)
+        with m.em(-.05, -D / 2):
+            m.caixa("tes_cunhal", (0, -.16, 0), (1.9, .55, .12), .03)
+            with m.em(0, -.05, .12):
+                porta(m, 1.0, 1.38)
+        for x in (-.20, 1.05):
+            with m.em(x, -D / 2, 1.98):
+                grade(m)
+        with m.em(W / 2, 0, 0, 90):
+            for x in (-.80, .05, .90):
+                with m.em(x, 0, 1.98):
+                    grade(m)
+            for x in (-.75, .75):
+                ancora(m, x, 1.28)
+    torreao(m, x0 - W / 2 + .22, y0 - D / 2 + .30, 1.25, 3.75, 1.35)
+    lajes(m, -1.2, .6, -2.98, -1.05)
+    lajes(m, .55, 2.8, -2.7, -.85)
+    bau(m, 1.08, -1.35, 32, 1.08)
+    bau(m, 2.16, -1.42, 50, 1.08)
+    barras(m, .62, -2.22, 20, 4)
+    barras(m, 2.42, -.45, 60, 4, e=1.0)
+    saca(m, 1.38, -2.05, .21, .40, True)
+    saca(m, 1.85, -2.12, .20, .42)
+    saca(m, 1.62, -2.45, .18, .36)
+    saca(m, -2.30, -1.75, .20, .42)
+    m.arbusto(2.5, 2.2, .22)
+    m.arbusto(-2.55, -2.35, .20)
+    capim(m, 5.5, 110, lambda x, y: (abs(x - x0) < 2. and y > -1.) or (-1.4 < x < .7 and y < 0) or (.4 < x and y < 0))
     return m
 
 
 def tesouraria_3():
-    """Casa-forte imponente: tambor largo e tambor superior com frestas, duas coberturas de ouro velho, porta enorme e um monte de moedas."""
+    """Casa-forte com torre central de telhado de bronze e ponta dourada, dois torreões, porta de ferro, três baús abertos, sacas e barras."""
     m = Malha(803)
-    piso(m, (-1.9, .8))
-    cx, cy, R = -.65, .5, 2.12
-    with m.em(cx, cy):
-        m.cil("pedra_escura", (0, 0, 0), R + .24, R + .17, .3, 48)
-        tambor(m, R, .28, 3.15, 12, (1, 2, 3, 4), .75, 1.7)
-        cobertura(m, R + .22, 3.6, 1.7, 3.98, 18)
-        tambor(m, 1.5, 3.9, 1.05, 10, (0, 1, 2, 3, 9), .5)
-        cobertura(m, 1.76, 5.12, .95, 5.45, 14)
-        remate(m, 5.47, 3, .84)
-        with m.em(0, -R - .42):
-            portal(m, 2.45, 1.35, .28)
-    lajes(m, -1.8, .7, -2.98, -2.1)
-    lajes(m, 1.0, 2.78, -2.75, .7)
-    pilha(m, 2.3, .1, 14, .42)
-    pilha(m, 2.38, -1.3, 7, .36)
-    arca(m, 1.55, -2.0, 45, 1.05, .66, .5)
-    m.arbusto(2.55, 1.6, .24)
-    capim(m, 5.5, 70, lambda x, y: math.hypot(x - cx, y - cy) < 2.6 or (-2 < x < .9 and y < 0) or (.8 < x and y < .8))
+    tinta()
+    lote(m, (-1.7, .3))
+    W, D, H, x0, y0 = 3.8, 3.2, 2.70, -.30, .85
+    with m.em(x0, y0):
+        corpo(m, W, D, H)
+        m.caixa("tes_cunhal", (0, 0, 1.72), (W + .08, D + .08, .10), .025)
+        telhado(m, W, D, H, 1.60, ponta=False)
+        with m.em(0, .15):                                  # torre do cofre
+            s, h = 1.95, 4.55
+            m.caixa("tes_pedra", (0, 0, 2.4), (s, s, h - 2.4), .03)
+            cunhais(m, s, s, 2.9, h - 3.02, ((-1, -1), (1, -1), (1, 1)))
+            for rot in (0, 90):
+                with m.em(rot=rot):
+                    for x in (-.42, .42):
+                        with m.em(x, -s / 2, h - .78):
+                            grade(m, .26, .44)
+            telhado(m, s, s, h, 1.45, .20)
+        with m.em(.02, -D / 2):
+            m.caixa("tes_cunhal", (0, -.16, 0), (2.0, .55, .12), .03)
+            with m.em(0, -.05, .12):
+                porta(m, 1.08, 1.45)
+        with m.em(W / 2, 0, 0, 90):
+            for x in (-.35, .45):
+                with m.em(x, 0, 1.95):
+                    grade(m)
+                ancora(m, x, 1.28)
+    for x, y in ((x0 - W / 2 + .10, y0 - D / 2 + .16), (x0 + W / 2 - .10, y0 + D / 2 - .16)):
+        torreao(m, x, y, 1.02, 3.25, 1.05)
+    lajes(m, -1.2, .6, -2.98, -1.05)
+    lajes(m, .55, 2.8, -2.75, -1.35)
+    bau(m, .95, -1.42, 25)
+    bau(m, 2.02, -1.62, 45)
+    bau(m, 2.68, -.66, 58)
+    barras(m, .35, -2.42, 15, 4)
+    barras(m, 2.62, -2.20, 45, 4, e=1.0)
+    saca(m, 1.10, -2.40, .21, .40, True)
+    saca(m, 1.55, -2.58, .20, .42)
+    saca(m, 2.05, -2.55, .19, .38, True)
+    saca(m, -1.60, -1.62, .20, .42)
+    m.arbusto(-2.6, -2.3, .20)
+    capim(m, 5.5, 80, lambda x, y: (abs(x - x0) < 2.3 and y > -1.3) or (-1.4 < x < .7 and y < 0) or (.3 < x and y < 0))
     return m
 
 

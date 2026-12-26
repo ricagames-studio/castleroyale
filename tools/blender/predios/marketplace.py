@@ -39,8 +39,10 @@ TIPO = {"relevo_mkt_vermelho": "pano", "relevo_mkt_creme": "pano", "marketplace_
 LISTRA = ("relevo_mkt_vermelho", "relevo_mkt_creme")
 
 
-def tinta():
-    """Lona desbotada e encardida, laje pisada, madeira de feira; o resto vem da Taverna e do Quartel."""
+def tinta(viva=False):
+    """Lona desbotada e encardida, laje pisada, madeira de feira; o resto vem da Taverna e do Quartel.
+
+    viva = lona mais nova, clara e saturada, para o toldo vencer o telhado da casa de feira."""
     tavern.tinta()
     velho.madeira_velha("marketplace_viga", COR["marketplace_viga"], (.145, .120, .092))
     velho.madeira_velha("marketplace_vara", COR["marketplace_vara"], (.27, .235, .185))
@@ -54,10 +56,12 @@ def tinta():
         N = velho.novo(n)
         if not N:
             continue
-        a = COR[n]
-        c = N.mistura(N.faixa(velho.ruido(N, 1.5, 5.), .38, .62), esc(a, .66), esc(a, 1.16))
-        c = N.mistura(N.faixa(velho.escorrido(N, 7., 1.1), .44, .64, 0, .72), c, sujo)
-        c = N.mistura(N.faixa(velho.ruido(N, 4.2, 6.), .53, .66, 0, .62), c, esc(sujo, .8))        # mofo e fuligem
+        a, g = COR[n], .75 if viva else 1.
+        if viva:
+            a = {"relevo_mkt_vermelho": (.37, .024, .018), "relevo_mkt_creme": (.90, .77, .55)}[n]
+        c = N.mistura(N.faixa(velho.ruido(N, 1.5, 5.), .38, .62), esc(a, .82 if viva else .66), esc(a, 1.16))
+        c = N.mistura(N.faixa(velho.escorrido(N, 7., 1.1), .44, .64, 0, .72 * g), c, sujo)
+        c = N.mistura(N.faixa(velho.ruido(N, 4.2, 6.), .53, .66, 0, .62 * g), c, esc(sujo, .8))        # mofo e fuligem
         velho.fechar(N, c, .95, velho.ruido(N, 34., 3.), .22, sombra=.7)
     N = velho.novo("marketplace_laje")
     if N:
@@ -503,19 +507,19 @@ def mercado_2():
 def mercado_3():
     """Casa de feira de enxaimel sobre esteios, com telhado de quatro águas e sineira, toldos listrados nas duas frentes, balcões de fruta e uma barraca na praça."""
     m = Malha(603)
-    tinta()
+    tinta(True)
     praca(m)
     W, h = 2.9, 1.95
     with m.em(-.98, 1.02, 0):
-        casa_de_feira(m, W, h, .82, 1.35)
+        casa_de_feira(m, W, h, .82, 1.02)
         for rot, f in ((0, 0), (90, 2)):
             with m.em(rot=rot):
                 y = -W / 2 - .08
                 for x in (-1.42, 0, 1.42):
-                    tora(m, "marketplace_vara", (x, y - .92, 0), (x, y - .92, 1.42), .040)
-                    tora(m, "marketplace_vara", (x, y - 1.00, 1.36), (x, y + .02, 1.94), .028)
-                tora(m, "marketplace_vara", (-1.56, y - .92, 1.38), (1.56, y - .92, 1.40), .032)
-                toldo(m, 3.12, y - 1.08, 1.38, y, 2.02, 8, 2, .08, .25)
+                    tora(m, "marketplace_vara", (x, y - 1.06, 0), (x, y - 1.06, 1.42), .040)
+                    tora(m, "marketplace_vara", (x, y - 1.14, 1.36), (x, y + .02, 2.52), .028)
+                tora(m, "marketplace_vara", (-1.60, y - 1.06, 1.38), (1.60, y - 1.06, 1.40), .032)
+                toldo(m, 3.24, y - 1.24, 1.36, y, 2.62, 8, 2, .08, .28)
                 balcao(m, 2.85, .56, .64, y - .72, None if rot else "marketplace_linho")
                 expor(m, 2.75, .56, .64, y - .72, "fruta", f)
         for x, y in ((-.5, -.6), (.1, -.6), (.6, .1), (.6, -.5)):

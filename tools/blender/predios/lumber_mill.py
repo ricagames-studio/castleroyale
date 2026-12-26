@@ -16,8 +16,8 @@ COR = {
     "lumber_viga": (.12, .066, .034),
     "lumber_roda": (.50, .355, .215),
     "lumber_molhada": (.075, .046, .026),
-    "lumber_casca": (.135, .080, .047),
-    "lumber_corte": (.90, .64, .35),
+    "lumber_casca": (.185, .108, .060),
+    "lumber_corte": (1., .80, .50),
     "lumber_fresca": (.66, .43, .20),
     "lumber_agua": (.045, .075, .058),
     "lumber_espuma": (.62, .68, .64),
@@ -85,11 +85,11 @@ def material_corte():
     d = N.n("VectorMath", {"operation": "LENGTH"}, i0=p).outputs[1]
     anel = N.conta("SINE", N.conta("MULTIPLY", d, 170.))
     a = COR["lumber_corte"]
-    c = N.mistura(tom, velho.esc(a, .66), velho.esc(a, 1.08))
-    c = N.mistura(N.faixa(anel, -.2, .9, 0, .42), c, velho.esc(a, .42))
+    c = N.mistura(tom, velho.esc(a, .84), velho.esc(a, 1.08))
+    c = N.mistura(N.faixa(anel, -.2, .9, 0, .30), c, velho.esc(a, .46))
     c = N.mistura(N.faixa(d, .02, .10, .55, 0.), c, velho.esc(a, .38))
-    c = N.mistura(N.faixa(velho.ruido(N, 6.), .50, .70, 0, .5), c, (.33, .25, .17))
-    velho.fechar(N, c, .9, velho.ruido(N, 20.), .3)
+    c = N.mistura(N.faixa(velho.ruido(N, 6.), .50, .70, 0, .3), c, (.45, .33, .21))
+    velho.fechar(N, c, .9, velho.ruido(N, 20.), .3, sombra=.45)
 
 
 def material_casca():
@@ -112,12 +112,12 @@ def tinta(x0=-.8):
     velho.pedra_velha("pedra", (.33, .295, .24), (.19, .168, .132), (.065, .055, .041), .42, .20)
     tabua_velha("lumber_telhado", CINZAS, .55, .55, False)
     tabua_velha("lumber_parede", ((.050, .028, .016), (.105, .060, .033), (.160, .095, .052), (.130, .098, .070), (.215, .145, .085)), .25)
-    tabua_velha("lumber_fresca", ((.46, .285, .13), (.64, .43, .21), (.78, .55, .29), (.86, .64, .37)), 0., .25, False)
+    tabua_velha("lumber_fresca", ((.66, .44, .22), (.82, .58, .31), (.94, .72, .42), (1., .80, .50)), 0., .25, False)
     velho.madeira_velha("lumber_viga", COR["lumber_viga"], (.17, .14, .108))
     velho.madeira_velha("lumber_roda", COR["lumber_roda"], (.52, .455, .365))
     velho.madeira_velha("lumber_molhada", COR["lumber_molhada"], (.075, .085, .035))
     velho.metal_velho("ferro", (.055, .052, .052), (.110, .050, .026), .4, .6)
-    velho.metal_velho("lumber_aco", (.60, .60, .59), (.34, .27, .21), .35, .45)
+    velho.metal_velho("lumber_aco", (.92, .93, .94), (.66, .60, .54), .10, .40)
     material_agua(x0)
     material_corte()
     material_casca()
@@ -314,7 +314,7 @@ def monte(m, x, y, rx, ry, h, mat="lumber_serragem"):
     m.faces(mat, V, F, tom=.5)
 
 
-def serra(m, x, y, comp=1.9, r=.46, eixo=None):
+def serra(m, x, y, comp=1.9, r=.60, eixo=None):
     """Bancada com a lâmina circular metida na fenda, a tora a meio corte e o eixo que vem do moinho (eixo = x da parede)."""
     h = .46
     for s in (-1, 1):
@@ -327,7 +327,7 @@ def serra(m, x, y, comp=1.9, r=.46, eixo=None):
         m.caixa("lumber_roda", (x + s * .165, y - comp * .24, h + .03), (.26, comp * .50, .035), .006)
     R = .185
     tora(m, (x - .02, y + comp * .62, h + .05 + R), (x - .02, y - .02, h + .05 + R), R)
-    cy, cz = y - r * .55, h + .02
+    cy, cz = y - r * .55, max(h + .02, r + .07)
     n, D = 22, []
     for i in range(n):
         a, b = 2 * math.pi * i / n, 2 * math.pi * (i + .78) / n
@@ -505,9 +505,9 @@ def serraria_1():
             grelha(m, .34, .30)
     comporta(m, -2.62, .95)
     roda_dagua(m, -1.0, 1.14, .60, -1.2)
-    serra(m, 1.02, -.35, 1.7, .46, -.15)
-    pilha(m, 1.75, 1.05, 2.65, .27, 2)
-    tabuas(m, 2.25, -.35, 3, 1.4, 3)
+    serra(m, 1.02, -.35, 1.7, .56, -.15)
+    pilha(m, 1.75, .95, 2.65, .33, 2)
+    tabuas(m, 2.12, -.38, 4, 1.5, 4)
     lascas(m, .3, 2.6, -1.2, .8, 60)
     m.arbusto(-2.4, 2.2, .25)
     capim(m, 5.5, 130, lambda x, y: y < -1.2 or (x < .1 and y < 1.5) or (.3 < x < 2.7 and y < 2.7))
@@ -543,8 +543,8 @@ def serraria_2():
                     grelha(m, .42, .34)
     comporta(m, -2.6, 1.05)
     roda_dagua(m, -1.0, 1.36, .68, -1.2)
-    serra(m, 1.0, -.50, 1.7, .46, .05)
-    pilha(m, 2.08, -1.12, .35, .235, 3)
+    serra(m, 1.0, -.50, 1.7, .56, .05)
+    pilha(m, 2.02, -1.18, .35, .275, 3)
     lascas(m, .3, 2.7, -1.3, .8, 60)
     capim(m, 5.5, 90, lambda x, y: y < -1.2 or x < .3 or (.2 < x and y < 2.6))
     return m
@@ -618,8 +618,8 @@ def serraria_3():
                 telhado(m, .80, 1.5, zb + .74, .38, .14, .14, 1, .17)
     comporta(m, -2.62, 1.15)
     roda_dagua(m, -1.0, 1.58, .78, -1.2)
-    serra(m, 1.0, -.55, 1.6, .46, .05)
-    pilha(m, 2.10, -1.15, .22, .23, 3)
+    serra(m, 1.0, -.55, 1.6, .57, .05)
+    pilha(m, 2.03, -1.20, .22, .275, 3)
     lascas(m, .3, 2.7, -1.3, .8, 60)
     capim(m, 5.5, 60, lambda x, y: y < -1.2 or x < .4 or (.2 < x and y < 2.6))
     return m

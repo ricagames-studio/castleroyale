@@ -13,9 +13,9 @@ from predios.stable import cerca
 
 COR = {
     "farm_trigo": (1., .60, .11),            # a Pesquisa (tecnologias.py) usa esta cor; aqui a seara é farm_espiga
-    "farm_espiga": (.88, .62, .225),
+    "farm_espiga": (1., .63, .165),
     "farm_colmo": (.375, .275, .150),
-    "farm_feno": (.58, .415, .175),
+    "farm_feno": (.74, .54, .24),
     "farm_cal": (.80, .68, .49),
     "farm_viga": (.105, .056, .030),
     "farm_ripa": (.40, .30, .19),
@@ -85,9 +85,9 @@ def tinta():
     N = velho.novo("farm_espiga")                         # seara: manchas maduras e manchas ainda pálidas
     if N:
         a = COR["farm_espiga"]
-        c = N.mistura(N.n("Attribute", {"attribute_name": "tom"}).outputs["Fac"], esc(a, .38), esc(a, 1.2))
-        c = N.mistura(N.faixa(velho.ruido(N, 1.2, 4.), .42, .66, 0, .45), c, (.62, .47, .24))
-        velho.fechar(N, c, .9, sombra=.65)
+        c = N.mistura(N.n("Attribute", {"attribute_name": "tom"}).outputs["Fac"], esc(a, .55), esc(a, 1.25))
+        c = N.mistura(N.faixa(velho.ruido(N, 1.2, 4.), .42, .66, 0, .45), c, (.98, .68, .27))
+        velho.fechar(N, c, .9, sombra=.45)
 
 
 @contextmanager
@@ -238,7 +238,7 @@ def seara(m, x, y0, y1, w, ceifado=0.):
     n = max(3, round((yc - y0 - .1) / .16))
     for i in range(n):                                    # miolo escuro e irregular, que fecha a vista do chão
         y = y0 + .05 + (i + .5) * (yc - y0 - .1) / n
-        m.caixa("farm_espiga", (x + R.uniform(-.02, .02), y, .05), (w * R.uniform(.62, .76), (yc - y0 - .1) / n + .03, R.uniform(.27, .35)), .06, .08, torto=.12)
+        m.caixa("farm_espiga", (x + R.uniform(-.02, .02), y, .05), (w * R.uniform(.62, .76), (yc - y0 - .1) / n + .03, R.uniform(.24, .32)), .06, .12, torto=.12)
     for _ in range(int((yc - y0) * 640 * w)):
         a, y = R.uniform(-.5, .5), R.uniform(y0, yc)
         borda = max(0, abs(a) - .28)
@@ -561,7 +561,7 @@ def base(m, ceifado=0.):
     for i in range(n):
         x = -2.45 + (i + .5) * p
         if i % 2 == 0:
-            seara(m, x, y0 + R.uniform(0, .06), y1 + R.uniform(-.06, .04), p * .74, ceifado if i in (4, 6) else 0)
+            seara(m, x, y0 + R.uniform(0, .06), y1 + R.uniform(-.06, .04), p * .84, ceifado if i in (4, 6) else 0)
         else:
             leira(m, x, y0, y1, p * .80, .11)
             q = 6

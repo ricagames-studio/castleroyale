@@ -428,7 +428,7 @@ def renderizar(nome, a):
     sc = montar(c, a.super, a.amostras, a.cpu)
     sc.render.filepath = os.path.join(a.saida, nome + ".png")
     bpy.ops.render.render(write_still=True)
-    fontes = ["castelo.py", "mapa.py", "aliado.py", "atlas.py"]
+    fontes = ["castelo.py", "mapa.py", "aliado.py", "castelos_mapa.py", "atlas.py"]
     dados = {"blender": bpy.app.version_string, "aparelho": "CPU, 4 threads" if a.cpu else "GPU", "data": datetime.date.today().isoformat(), "super": a.super, "amostras": a.amostras,
              "cpu": a.cpu, "segundos": round(time.time() - t, 1), "sha": {f: hashlib.sha256((AQUI / f).read_bytes()).hexdigest()[:16] for f in fontes}}
     Path(a.saida, nome + ".json").write_text(json.dumps(dados, indent=2) + "\n")

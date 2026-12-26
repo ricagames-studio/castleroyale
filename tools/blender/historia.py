@@ -39,7 +39,7 @@ if bpy:
 INTRO, ENTRADA = (1640, 1720), (1640, 2360)
 TETO, TETO_TOTAL = 350_000, 1_600_000        # bytes, por arquivo e na soma
 ALVO = 316_000                               # o JPEG procura a maior qualidade abaixo disto
-FONTES = ("historia.py", "atlas.py", "mapa.py", "castelo.py", "aliado.py", "tecnologias.py", "predios/barracks.py", "predios/siege_workshop.py", "predios/watchtower.py")
+FONTES = ("historia.py", "atlas.py", "mapa.py", "castelo.py", "aliado.py", "castelos_mapa.py", "tecnologias.py", "predios/barracks.py", "predios/siege_workshop.py", "predios/watchtower.py")
 
 
 # ------------------------------------------------------------------ céu, neblina e fumaça

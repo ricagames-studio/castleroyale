@@ -17,7 +17,7 @@ python3 tools/blender/montagem.py prova PREDIOS PECAS prova.png --tela 412x700  
 
 ## Peças do Mundo
 
-`mapa.py` tem o chão, as manchas de terreno, a água, a estrada, o relevo, as matas e os castelos do mapa. Uma casa tem 10 unidades e 256 px.
+`mapa.py` tem o chão, as manchas de terreno, a água, a estrada, o relevo, as matas e as pontes; os castelos vêm de `castelos_mapa.py`. Uma casa tem 10 unidades e 256 px.
 
 ```bash
 nice -n 10 $B -b --python-exit-code 1 -P tools/blender/castelo.py -- mapa --super 2 --amostras 24 --saida MAPA
@@ -31,6 +31,9 @@ python3 tools/blender/montagem.py mapa MAPA apps/mobile/assets/map   # map_sprit
 - A estrada segue uma onda longa por fileira ou coluna (`ROAD_STRAY`), e a virada de uma casa é uma curva só. O ramo de um T abre ao encontrá-la, e a casa sozinha vira um trecho de trilha.
 - A margem de lago e de rio largo entra e sai por `LAKE_SHORE` e `LAKE_WAVE`. O chão de colina e de montanha encolhe na beira do bloco e transborda em manchas pequenas (`spread`).
 - `map_reeds_*` são os juncos da margem.
+- O relevo é uma malha gasta por chuva simulada (`_erodir`): `forca` cava os vales, `difusao` arredonda, `degrau` marca as camadas de rocha. A água que passa em cada ponto vai no atributo `tom`, que põe cascalho e neve nos sulcos.
+- `_relevar` escolhe entre rocha e capim pela inclinação (`limiar`) e pela altura (`prado`, `neve`). A montanha tem de continuar mais escura que o castelo.
+- Água, margem e estrada são carimbos girados em `drawScenery.ts`, que também desenha o raso, os reflexos e os sulcos das carroças. As manchas largas do campo vêm de lá (`tintField`), para não repetir com `map_ground`.
 - As manchas passam da casa e se desfazem, sem sombra (`plana=True`): a sombra escurecia a beira e mostrava cada carimbo.
 - O tamanho no mapa e o ponto do chão ficam em `MAPA`, em `montagem.py`.
 - As pontes (`map_bridge_we`, estrada de oeste a leste, e `map_bridge_ns`, de norte a sul) ficam onde a estrada corta o rio. As `_long` têm três casas, e `montagem.py mapa` corta cada uma em `first`, `middle` e `last` para travessias de duas casas ou mais. São 16 tábuas e 10 capas de mureta por casa: mudar esse passo desencontra os cortes.
@@ -49,7 +52,7 @@ python3 tools/blender/atlas.py fechar ATLAS apps/mobile/assets/map   # reduz, co
 - O desenho de cada lugar está em `MUNDO`, `REGIAO`, `CASTELOS` e `TERRENOS`: pontos da serra, dos rios e das estradas, elipses de mata e de colina, posição dos castelos.
 - Onde a estrada corta um rio, a ponte `map_bridge_we` entra sozinha, girada e na medida do rio.
 - Os recortes (`borda`) se desfazem na grama e não precisam de cor atrás em nenhum tema.
-- O castelo de aliado está em `aliado.py`, e o mapa, a folha da cidade e o Atlas usam o mesmo modelo. A diferença entre os três é a silhueta: ponta no meio (seu), torre quadrada no meio (outro), duas torres com o meio baixo (aliado).
+- Os três castelos estão em `castelos_mapa.py` (o de aliado parte de `aliado.py`), e o mapa, a folha da cidade e o Atlas usam os mesmos modelos. A diferença entre os três é a silhueta: ponta no meio (seu), torre quadrada no meio (outro), duas torres com o meio baixo (aliado).
 - O mar só existe no mapa-múndi, como limite do reino; o contrato não tem esse terreno.
 - Mudou a proporção de uma imagem: basta `px`. O app calcula a altura da fileira pelo arquivo.
 

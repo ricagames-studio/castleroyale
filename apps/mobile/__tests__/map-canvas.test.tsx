@@ -110,6 +110,8 @@ jest.mock('@shopify/react-native-skia', () => {
     TileMode: { Repeat: 1 },
     Skia: {
       Matrix: () => ({ translate: jest.fn(), scale: jest.fn() }),
+      // None can be made here: the field is drawn without its wide tints.
+      Surface: { Make: () => null },
       Path: {
         Make: () => {
           const points: [number, number][] = [];

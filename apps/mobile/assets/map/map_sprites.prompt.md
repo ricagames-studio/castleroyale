@@ -8,54 +8,54 @@ Peças do Mundo numa folha só; posições em `map_sprites.json`. Alvos `mapa` d
 - `shore`: Margem de areia.
 - `water`: Água do rio.
 - `road`: Terra batida da estrada.
-- `forest_a`: Mata fechada, de copas em alturas diferentes.
-- `forest_b`: Mata fechada, de copas em alturas diferentes.
-- `forest_c`: Mata fechada, de copas em alturas diferentes.
-- `grove_a`: Arvoredo redondo, mais baixo e ralo na beira, para o contorno da mata.
-- `grove_b`: Arvoredo redondo, mais baixo e ralo na beira, para o contorno da mata.
-- `grove_c`: Arvoredo redondo, mais baixo e ralo na beira, para o contorno da mata.
-- `copse_a`: Arvoredo redondo, mais baixo e ralo na beira, para o contorno da mata.
-- `copse_b`: Arvoredo redondo, mais baixo e ralo na beira, para o contorno da mata.
-- `copse_c`: Arvoredo redondo, mais baixo e ralo na beira, para o contorno da mata.
-- `reeds_a`: Juncos e seixos da beira do rio.
-- `reeds_b`: Juncos e seixos da beira do rio.
-- `hills_a`: Colinas de grama seca, com pedras e moitas.
-- `hills_b`: Colinas de grama seca, com pedras e moitas.
-- `mountains_a`: Montanhas de rocha com neve no cume e pinheiros no pé.
-- `mountains_b`: Montanhas de rocha com neve no cume e pinheiros no pé.
-- `range_a`: Trecho de serra: cumeadas de rocha que descem até sumir no chão, para se emendar com as vizinhas.
-- `range_b`: Trecho de serra: cumeadas de rocha que descem até sumir no chão, para se emendar com as vizinhas.
-- `range_c`: Trecho de serra: cumeadas de rocha que descem até sumir no chão, para se emendar com as vizinhas.
-- `crag_a`: Trecho de serra: cumeadas de rocha que descem até sumir no chão, para se emendar com as vizinhas.
-- `crag_b`: Trecho de serra: cumeadas de rocha que descem até sumir no chão, para se emendar com as vizinhas.
-- `spur_a`: Trecho de serra: cumeadas de rocha que descem até sumir no chão, para se emendar com as vizinhas.
-- `spur_b`: Trecho de serra: cumeadas de rocha que descem até sumir no chão, para se emendar com as vizinhas.
-- `downs_a`: Colinas largas e baixas, que somem na grama e se emendam com as vizinhas.
-- `downs_b`: Colinas largas e baixas, que somem na grama e se emendam com as vizinhas.
-- `downs_c`: Colinas largas e baixas, que somem na grama e se emendam com as vizinhas.
-- `knoll_a`: Colinas largas e baixas, que somem na grama e se emendam com as vizinhas.
-- `knoll_b`: Colinas largas e baixas, que somem na grama e se emendam com as vizinhas.
-- `trees`: Duas árvores e uma moita no campo.
-- `rocks`: Pedras e moitas floridas no campo.
-- `bridge_we`: Ponte de pedra e tábuas, estrada oeste-leste, uma casa.
-- `bridge_we_first`: Ponte de pedra e tábuas, estrada oeste-leste, 3 casas, cortada em pontas e meio por montagem.py.
-- `bridge_we_middle`: Ponte de pedra e tábuas, estrada oeste-leste, 3 casas, cortada em pontas e meio por montagem.py.
-- `bridge_we_last`: Ponte de pedra e tábuas, estrada oeste-leste, 3 casas, cortada em pontas e meio por montagem.py.
-- `bridge_ns`: Ponte de pedra e tábuas, estrada norte-sul, uma casa.
-- `bridge_ns_first`: Ponte de pedra e tábuas, estrada norte-sul, 3 casas, cortada em pontas e meio por montagem.py.
-- `bridge_ns_middle`: Ponte de pedra e tábuas, estrada norte-sul, 3 casas, cortada em pontas e meio por montagem.py.
-- `bridge_ns_last`: Ponte de pedra e tábuas, estrada norte-sul, 3 casas, cortada em pontas e meio por montagem.py.
-- `castle_player`: Castelo do jogador: o Palácio de telhado azul e ouro.
+- `forest_a`: Mata fechada, de copas largas e estreitas, com altura e folhagem diferentes e clareiras de folha caída.
+- `forest_b`: Mata fechada, de copas largas e estreitas, com altura e folhagem diferentes e clareiras de folha caída.
+- `forest_c`: Mata fechada, de copas largas e estreitas, com altura e folhagem diferentes e clareiras de folha caída.
+- `grove_a`: Arvoredo de contorno irregular, mais baixo e ralo na beira, para o contorno da mata.
+- `grove_b`: Arvoredo de contorno irregular, mais baixo e ralo na beira, para o contorno da mata.
+- `grove_c`: Arvoredo de contorno irregular, mais baixo e ralo na beira, para o contorno da mata.
+- `copse_a`: Arvoredo de contorno irregular, mais baixo e ralo na beira, para o contorno da mata.
+- `copse_b`: Arvoredo de contorno irregular, mais baixo e ralo na beira, para o contorno da mata.
+- `copse_c`: Arvoredo de contorno irregular, mais baixo e ralo na beira, para o contorno da mata.
+- `reeds_a`: Juncos altos e seixos da beira do rio.
+- `reeds_b`: Juncos altos e seixos da beira do rio.
+- `hills_a`: Colinas de capim seco no dorso, com valas de chuva, bancos de pedra e árvores na dobra.
+- `hills_b`: Colinas de capim seco no dorso, com valas de chuva, bancos de pedra e árvores na dobra.
+- `mountains_a`: Montanhas de rocha em camadas, com neve nos sulcos do alto e pinheiros na encosta.
+- `mountains_b`: Montanhas de rocha em camadas, com neve nos sulcos do alto e pinheiros na encosta.
+- `range_a`: Trecho de serra: cumeadas de rocha em camadas, com vales de chuva, que descem até sumir no chão e se emendam com as vizinhas.
+- `range_b`: Trecho de serra: cumeadas de rocha em camadas, com vales de chuva, que descem até sumir no chão e se emendam com as vizinhas.
+- `range_c`: Trecho de serra: cumeadas de rocha em camadas, com vales de chuva, que descem até sumir no chão e se emendam com as vizinhas.
+- `crag_a`: Trecho de serra: cumeadas de rocha em camadas, com vales de chuva, que descem até sumir no chão e se emendam com as vizinhas.
+- `crag_b`: Trecho de serra: cumeadas de rocha em camadas, com vales de chuva, que descem até sumir no chão e se emendam com as vizinhas.
+- `spur_a`: Trecho de serra: cumeadas de rocha em camadas, com vales de chuva, que descem até sumir no chão e se emendam com as vizinhas.
+- `spur_b`: Trecho de serra: cumeadas de rocha em camadas, com vales de chuva, que descem até sumir no chão e se emendam com as vizinhas.
+- `downs_a`: Colinas largas de capim, com valas de chuva, bancos de pedra e arvoredo nas dobras, que somem na grama e se emendam com as vizinhas.
+- `downs_b`: Colinas largas de capim, com valas de chuva, bancos de pedra e arvoredo nas dobras, que somem na grama e se emendam com as vizinhas.
+- `downs_c`: Colinas largas de capim, com valas de chuva, bancos de pedra e arvoredo nas dobras, que somem na grama e se emendam com as vizinhas.
+- `knoll_a`: Colinas largas de capim, com valas de chuva, bancos de pedra e arvoredo nas dobras, que somem na grama e se emendam com as vizinhas.
+- `knoll_b`: Colinas largas de capim, com valas de chuva, bancos de pedra e arvoredo nas dobras, que somem na grama e se emendam com as vizinhas.
+- `trees`: Um carvalho largo, uma árvore nova e moitas no campo.
+- `rocks`: Afloramento de pedra com moitas no campo.
+- `bridge_we`: Ponte de pedra gasta e tábuas, estrada oeste-leste, uma casa.
+- `bridge_we_first`: Ponte de pedra gasta e tábuas, estrada oeste-leste, 3 casas, cortada em pontas e meio por montagem.py.
+- `bridge_we_middle`: Ponte de pedra gasta e tábuas, estrada oeste-leste, 3 casas, cortada em pontas e meio por montagem.py.
+- `bridge_we_last`: Ponte de pedra gasta e tábuas, estrada oeste-leste, 3 casas, cortada em pontas e meio por montagem.py.
+- `bridge_ns`: Ponte de pedra gasta e tábuas, estrada norte-sul, uma casa.
+- `bridge_ns_first`: Ponte de pedra gasta e tábuas, estrada norte-sul, 3 casas, cortada em pontas e meio por montagem.py.
+- `bridge_ns_middle`: Ponte de pedra gasta e tábuas, estrada norte-sul, 3 casas, cortada em pontas e meio por montagem.py.
+- `bridge_ns_last`: Ponte de pedra gasta e tábuas, estrada norte-sul, 3 casas, cortada em pontas e meio por montagem.py.
+- `castle_player`: Castelo do jogador: torre de menagem de telhado azul em ponta no meio, naves, muralha e torres de cone.
 - `castle_ally`: Castelo de aliado: duas torres redondas de telhado verde, com o salão baixo entre elas.
-- `castle_other`: Castelo de outro governador: telhado vermelho.
+- `castle_other`: Castelo de outro governador: uma torre quadrada de topo plano, com salões de telhado vermelho no pé e muro.
 
 - **Origem:** modelo e materiais procedurais, sem imagem gerada por IA, sem malha nem textura de terceiros
-- **Script:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `b442eddd585482c5`), `CastleRoyale/tools/blender/mapa.py` (SHA-256 começa em `cda169b74cf86cbc`)
-- **Commit:** `d50ac48` mais alterações ainda não commitadas nesses scripts; vale o SHA-256
-- **Blender:** 5.2.1 LTS, Cycles na CPU, 4 threads, denoise OpenImageDenoise
-- **Parâmetros:** `map_forest_a --super 1 --amostras 28 --cpu --saida PASTA`
-- **Data:** 2026-12-25
-- **Pontes, à parte:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `5e10760e9be34f76`), `CastleRoyale/tools/blender/mapa.py` (SHA-256 começa em `85270099c6431a13`); `8281674` mais alterações ainda não commitadas nesses scripts; vale o SHA-256; 5.2.1 LTS, Cycles na GPU, denoise OpenImageDenoise; `map_bridge_we --super 2 --amostras 24 --saida PASTA`
-- **Beira da mata e do rio, à parte:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `5e10760e9be34f76`), `CastleRoyale/tools/blender/mapa.py` (SHA-256 começa em `b8cd9c3699c5fce4`); `50bc7cb` mais alterações ainda não commitadas nesses scripts; vale o SHA-256; 5.2.1 LTS, Cycles na GPU, denoise OpenImageDenoise; `map_grove_a --super 2 --amostras 24 --saida PASTA`
-- **Serra e colinas em bloco, à parte:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `5e10760e9be34f76`), `CastleRoyale/tools/blender/mapa.py` (SHA-256 começa em `ad718f240ef836c5`); `fbadc95` mais alterações ainda não commitadas nesses scripts; vale o SHA-256; 5.2.1 LTS, Cycles na CPU, 4 threads, denoise OpenImageDenoise; `map_range_a --super 2 --amostras 24 --cpu --saida PASTA`
+- **Script:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `8b4dc0b7457411eb`), `CastleRoyale/tools/blender/mapa.py` (SHA-256 começa em `6d87075168a25a86`)
+- **Commit:** `6bf42e0` mais alterações ainda não commitadas nesses scripts; vale o SHA-256
+- **Blender:** 5.2.1 LTS, Cycles na GPU, denoise OpenImageDenoise
+- **Parâmetros:** `map_forest_a --super 2 --amostras 24 --saida PASTA`
+- **Data:** 2026-12-26
+- **Pontes, à parte:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `8b4dc0b7457411eb`), `CastleRoyale/tools/blender/mapa.py` (SHA-256 começa em `6d87075168a25a86`); `6bf42e0` mais alterações ainda não commitadas nesses scripts; vale o SHA-256; 5.2.1 LTS, Cycles na GPU, denoise OpenImageDenoise; `map_bridge_we --super 2 --amostras 24 --saida PASTA`
+- **Beira da mata e do rio, à parte:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `8b4dc0b7457411eb`), `CastleRoyale/tools/blender/mapa.py` (SHA-256 começa em `6d87075168a25a86`); `6bf42e0` mais alterações ainda não commitadas nesses scripts; vale o SHA-256; 5.2.1 LTS, Cycles na GPU, denoise OpenImageDenoise; `map_grove_a --super 2 --amostras 24 --saida PASTA`
+- **Serra e colinas em bloco, à parte:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `8b4dc0b7457411eb`), `CastleRoyale/tools/blender/mapa.py` (SHA-256 começa em `6d87075168a25a86`); `6bf42e0` mais alterações ainda não commitadas nesses scripts; vale o SHA-256; 5.2.1 LTS, Cycles na GPU, denoise OpenImageDenoise; `map_range_a --super 2 --amostras 24 --saida PASTA`
 - **Pós-processamento:** `tools/blender/montagem.py mapa`, paleta de 256 cores RGBA

@@ -721,11 +721,156 @@ def lajes(m, x0, x1, y0, y1, passo=.34):
         y += passo
 
 
+class MalhaGasta(Malha):
+    """O mesmo kit com obra velha: ameias desiguais e lascadas, pedras fora do prumo, hera. Palácio e Muralhas."""
+
+    def caixa(self, mat, c, s, ch=.025, tom=None, torto=0):
+        if mat.endswith("bloco") and max(s) < .6 and not torto:
+            k = self.r.uniform
+            c = (c[0] + k(-.008, .008), c[1] + k(-.012, .012), c[2])
+            s, torto, ch = (s[0] * k(.93, 1.05), s[1] * k(.94, 1.06), s[2] * k(.95, 1.02)), .05, ch * k(.8, 1.7)
+        super().caixa(mat, c, s, ch, tom, torto)
+
+    def ameias(self, a, b, z, t=.34, alt=.3, larg=.32, mat="bloco"):
+        """Ameias de duas pedras com capa fina; uma em cada oito perdeu a de cima."""
+        a, b = Vector((*a, 0)), Vector((*b, 0))
+        d, R = b - a, self.r
+        L = d.length
+        n = max(1, round(L / (larg * 1.75)))
+        with self.em(a.x, a.y, 0, math.degrees(math.atan2(d.y, d.x))):
+            for i in range(n):
+                x, h = (i + .5) * L / n, alt * R.uniform(.92, 1.06)
+                self.caixa(mat, (x, 0, z - .01), (larg, t, h * .55), .03)
+                if 0 < i < n - 1 and R.random() < .13:
+                    self.caixa(mat, (x - larg * .2, 0, z + h * .52), (larg * .5, t * .8, h * .22), .05, torto=.3)
+                    continue
+                self.caixa(mat, (x, 0, z + h * .54), (larg * .97, t * .97, h * .48), .03)
+                self.caixa(mat, (x, 0, z + h), (larg + .035, t + .04, .055), .022)
+
+    def saltos(self, w, z0, z1, mat="bloco", dens=1.2, livre=None):
+        """Pedras salientes, de outro tom, na face -Y em y=0. livre(x, z) = onde não pôr."""
+        R = self.r
+        for _ in range(int(w * (z1 - z0) * dens)):
+            l = R.uniform(.2, .42)
+            x, z = R.uniform(-w / 2 + l / 2, w / 2 - l / 2), z0 + .185 * R.randrange(max(1, int((z1 - z0) / .185)))
+            if not (livre and livre(x, z)):
+                self.caixa(mat, (x, 0, z), (l, R.uniform(.03, .075), .165), .018)
+
+    def hera(self, w, h, n=260, mat="folha_escura"):
+        """Hera na face -Y em y=0: hastes que sobem do chão, cheias embaixo e ralas em cima."""
+        R = self.r
+        for _ in range(max(3, round(w / .16))):
+            x, topo = R.uniform(-w / 2, w / 2), h * R.uniform(.35, 1)
+            fase = R.uniform(0, 6)
+            for _ in range(int(n * .16)):
+                z = topo * R.random() ** 1.5
+                q = x + .10 * math.sin(z * 3.2 + fase) + R.gauss(0, .07 * (1.25 - z / topo))
+                s, a = R.uniform(.045, .085), R.uniform(0, 6.28)
+                y = -.03 - R.uniform(0, .07) * (1.2 - z / topo)
+                u, v = Vector((math.cos(a), R.uniform(-.5, .5), math.sin(a))) * s, Vector((-math.sin(a), R.uniform(-.5, .5), math.cos(a))) * s * .7
+                p = Vector((q, y, z))
+                self.faces(mat, [p - u, p - v, p + u, p + v], [(0, 1, 2, 3)], tom=R.uniform(.1, .95))
+
+
+def alvenaria_lavada(nome, cores, junta=(.085, .068, .05), larg=.44, alt=.2, escuro=(.075, .062, .045)):
+    """Alvenaria de séculos: cada pedra sorteia a cor na lista, água escorrida, manchas largas e musgo no pé e nas juntas."""
+    from predios import barracks as v
+    N = v.novo(nome)
+    if not N:
+        return
+    pos, uv = N.n("NewGeometry").outputs["Position"], N.n("UVMap").outputs[0]
+    torto = N.n("VectorMath", {"operation": "SCALE"}, i0=N.n("TexNoise", Vector=pos, Scale=2.6).outputs[1], Scale=.08).outputs[0]
+    t = N.n("TexBrick", {"offset": .5}, Vector=N.n("VectorMath", {"operation": "ADD"}, i0=uv, i1=torto).outputs[0],
+            Color1=(0., 0., 0.), Color2=(1., 1., 1.), Mortar=(.5, .5, .5), Scale=1., Mortar_Size=.016, Mortar_Smooth=.3, Brick_Width=larg, Row_Height=alt)
+    r = N.n("ValToRGB", i0=t.outputs[0])
+    q = r.color_ramp
+    q.elements[0].color, q.elements[1].color = (*cores[0], 1), (*cores[-1], 1)
+    for i, x in enumerate(cores[1:-1]):
+        q.elements.new((i + 1) / (len(cores) - 1)).color = (*x, 1)
+    c = N.mistura(N.faixa(v.ruido(N, 11.), .48, .70, 0, .55), r.outputs[0], esc(cores[0], .7))
+    c = N.mistura(N.faixa(v.ruido(N, .75, 5.), .46, .64, 0, .50), c, escuro)
+    c = N.mistura(N.faixa(v.escorrido(N, 5., .35), .50, .66, 0, .62), c, escuro)
+    c = N.mistura(t.outputs[1], c, junta)
+    pe = N.conta("MULTIPLY", N.faixa(v.altura(N), .05, 1.5, .95, 0.), N.faixa(v.ruido(N, 2.2, 5.), .34, .58))
+    c = N.mistura(pe, c, N.mistura(v.ruido(N, 6.), (.045, .042, .026), (.095, .105, .036)))
+    v.fechar(N, c, .92, N.conta("SUBTRACT", N.conta("MULTIPLY", v.ruido(N, 14.), .5), t.outputs[1]), .75)
+
+
+def cantaria_lavada(nome, cor, escuro=(.075, .062, .045)):
+    """Pedra talhada: tom por peça, face de cima encardida e com líquen, escorrido e pé escuro."""
+    from predios import barracks as v
+    N = v.novo(nome)
+    if not N:
+        return
+    c = N.mistura(N.n("Attribute", {"attribute_name": "tom"}).outputs["Fac"], esc(cor, .50), esc(cor, 1.18))
+    c = N.mistura(N.faixa(v.ruido(N, 7., 6.), .47, .68, 0, .6), c, esc(cor, .42))
+    c = N.mistura(N.faixa(v.escorrido(N, 6., .5), .49, .66, 0, .60), c, escuro)
+    cima = N.faixa(N.n("SeparateXYZ", i0=N.n("NewGeometry").outputs["Normal"]).outputs[2], .5, .9)
+    c = N.mistura(N.conta("MULTIPLY", cima, N.faixa(v.ruido(N, 2.4, 5.), .32, .60, .30, .85)), c, N.mistura(v.ruido(N, 5., 5.), esc(cor, .28), (.20, .19, .105)))
+    c = N.mistura(N.conta("MULTIPLY", N.faixa(v.altura(N), 0., 1.0, .9, 0.), N.faixa(v.ruido(N, 3.), .32, .58)), c, (.07, .068, .034))
+    v.fechar(N, c, .92, v.ruido(N, 13., 6.), .6)
+
+
+# Fora da Cidade (Mundo, Atlas, introdução) o Palácio segue com as cores do kit, que mapa.py troca pelo nome.
+PALACIO = {
+    "pedra": ("palacio_pedra", (.55, .46, .34)),
+    "pedra_escura": ("palacio_base", (.25, .225, .19)),
+    "bloco": ("palacio_bloco", (.56, .475, .355)),
+    "bloco_escuro": ("palacio_bloco_escuro", (.25, .232, .205)),
+    "ardosia": ("palacio_telha", (.026, .085, .24)),
+    "bloco_ardosia": ("palacio_cume", (.030, .062, .13)),
+    "madeira": ("palacio_madeira", (.15, .076, .036)),
+    "madeira_clara": ("palacio_madeira_clara", (.27, .155, .075)),
+    "tabua": ("palacio_porta", (.17, .085, .04)),
+    "ouro": ("palacio_ouro", (.72, .43, .10)),
+    "ouro_pano": ("palacio_bordado", (.70, .44, .11)),
+    "azul": ("palacio_pano", (.022, .080, .33)),
+    "vidro": ("palacio_vidro", (.40, .20, .04)),
+    "ferro": ("palacio_ferro", (.055, .052, .052)),
+    "calca": ("palacio_laje", (.19, .175, .15)),
+}
+COR.update(PALACIO.values())
+TIPO["palacio_porta"] = "tabua"
+
+
+def vestir_palacio(m):
+    """Troca as cores do kit pelos materiais envelhecidos do Palácio."""
+    from predios import barracks as velho
+    c = dict(PALACIO.values())
+    alvenaria_lavada("palacio_pedra", ((.36, .29, .205), (.62, .52, .38), (.50, .44, .345), (.76, .65, .49), (.56, .44, .29), (.82, .73, .57)), escuro=(.12, .098, .07))
+    alvenaria_lavada("palacio_base", ((.10, .09, .075), (.20, .18, .15), (.15, .14, .125), (.26, .235, .195)), (.045, .038, .03), .5, .2, (.045, .04, .03))
+    cantaria_lavada("palacio_bloco", (.76, .65, .49), (.13, .105, .075))
+    for n in ("palacio_bloco_escuro", "palacio_laje"):
+        cantaria_lavada(n, c[n], (.05, .045, .035))
+    velho.bloco_velho("palacio_cume", c["palacio_cume"])
+    velho.telha_velha("palacio_telha", ((.008, .024, .075), (.016, .060, .19), (.028, .105, .31), (.020, .075, .24), (.075, .105, .155), (.075, .175, .37)), .55, (.15, .19, .19))
+    velho.madeira_velha("palacio_madeira", c["palacio_madeira"])
+    velho.madeira_velha("palacio_madeira_clara", c["palacio_madeira_clara"], (.25, .215, .17))
+    velho.metal_velho("palacio_ouro", c["palacio_ouro"], (.26, .15, .06), .7, .42)
+    velho.metal_velho("palacio_ferro", c["palacio_ferro"], (.095, .050, .028), .4, .6)
+    for n in ("palacio_bordado", "palacio_pano"):
+        velho.pano_velho(n, c[n])
+    N = velho.novo("palacio_vidro")           # chumbo e vidro: só parte dos vitrais tem vela atrás
+    if N:
+        k = N.faixa(velho.ruido(N, 2.6), .40, .60)
+        x = N.mistura(k, (.045, .050, .055), (.80, .43, .10))
+        N.n("OutputMaterial", i0=N.n("BsdfPrincipled", Base_Color=x, Roughness=.28, Emission_Color=x, Emission_Strength=.5).outputs[0])
+    m.g = {PALACIO[k][0] if k in PALACIO else k: v for k, v in m.g.items()}
+    return m
+
+
+def chamine_palacio(m, x, y, z0, z1, s=.36):
+    m.caixa("pedra", (x, y, z0), (s, s, z1 - z0), .02)
+    m.caixa("bloco", (x, y, z1 - .02), (s + .09, s + .09, .08), .025)
+    m.cil("bloco_escuro", (x, y, z1 + .05), .10, .08, .16, 12)
+
+
 def palacio_1():
-    """Castelo modesto: torre de pedra com ameias, salão de telhado azul de quatro águas e muro baixo ameado com portão e torreão."""
-    m = Malha(11)
-    m.caixa("patio", (0, 0, -.02), (4.9, 4.9, .06), .02)
-    lajes(m, -.8, .1, -2.4, -1.4)
+    """Castelo modesto: torre de pedra com ameias, salão de telhado azul de quatro águas e muro de pedra com capa torta, portão e torreão."""
+    m = MalhaGasta(11)
+    m.caixa("terra", (0, 0, -.02), (4.9, 4.9, .05), .02)
+    m.meio_fio(5.2, vao=(-1.0, .3))
+    lajes(m, -.85, .15, -2.95, -1.4)
     # salão: oitão (+X local) virado para a frente iluminada, beiral (+Y local) para a direita
     with m.em(-.45, .15, 0, -90):
         W, D, H = 2.9, 2.2, 1.6
@@ -747,7 +892,11 @@ def palacio_1():
                     m.casa(prof, .54, .42, .3, "pedra", "ardosia", .09, .08, tw=.13, th=.14, viga="bloco_ardosia")
                 with m.em(0, -prof / 2, .1):
                     m.janela(.18, .32, ponta=.03)
+        chamine_palacio(m, -.62, -.62, H + .3, H + RH + .28)
         m.caixa("bloco", (0, 0, H - .13), (W + .1, D + .1, .11), .03)
+        with m.em(0, 0, 0, 90):
+            with m.em(0, -W / 2):
+                m.saltos(D - .5, .4, H - .2, livre=lambda x, z: abs(x) < .5 or abs(abs(x) - .72) < .4 and z > .3)
         for i in range(5):                                  # cunhais
             for sx, sy in ((1, 1), (1, -1)):
                 e, f = (.34, .22) if i % 2 else (.22, .34)
@@ -773,25 +922,43 @@ def palacio_1():
                 for x in (-.32, .32):
                     with m.em(x, -T / 2, 2.8):
                         m.janela(.22, .46)
-        with m.em(T / 2, 0, 1.1, 90):
+            with m.em(rot=rot):
+                with m.em(0, -T / 2):
+                    m.saltos(T - .7, .6, 2.5, livre=lambda x, z: rot == 0 and z > 1.0 or rot and abs(x) < .4)
+                    if rot:
+                        m.hera(.55, 1.5, 300)
+        with m.em(T / 2, 0, 1.35, 90):
             m.seteira(.4)
+        m.caixa("madeira", (-.3, .3, HT + .25), (.42, .42, .07), .015)        # alçapão da escada
         with m.em(0, -T / 2, 0):
             m.estandarte(.4, 1.0, 2.35)
         with m.em(0, 0, HT + .2):
             m.cil("madeira", (0, 0, 0), .045, .035, .7, 8)
             with m.em(z=.65):
                 m.flamula(.55, .95, .4)
-    # muro baixo ameado, com portão na frente
-    lado, xp = 4.72, -.35
+    # muro de alvenaria com capa de pedras desiguais e contrafortes, portão na frente
+    lado, xp, hm = 4.72, -.35, .62
     for s in range(4):
         with m.em(rot=90 * s):
             for a, b in (((-lado / 2, xp - .5), (xp + .5, lado / 2)) if s == 0 else ((-lado / 2, lado / 2),)):
-                m.caixa("pedra_escura", ((a + b) / 2, -lado / 2, 0), (b - a, .36, .16), .04)
-                m.caixa("pedra", ((a + b) / 2, -lado / 2, .1), (b - a, .27, .3), .02)
-                m.caixa("bloco", ((a + b) / 2, -lado / 2, .4), (b - a, .34, .07), .025)
-                m.ameias((a + .12, -lado / 2), (b - .12, -lado / 2), .47, .24, .17, .24)
-            m.caixa("bloco", (-lado / 2, -lado / 2, 0), (.42, .42, .74), .04)
-            m.caixa("bloco", (-lado / 2, -lado / 2, .74), (.52, .52, .1), .03)
+                c, L = (a + b) / 2, b - a
+                m.caixa("pedra_escura", (c, -lado / 2, 0), (L, .42, .17), .05)
+                m.caixa("pedra", (c, -lado / 2, .1), (L, .29, hm - .1), .02)
+                with m.em(c, -lado / 2 - .145):
+                    m.saltos(L - .3, .18, hm, dens=1.6)
+                x = a
+                while x < b - .1:                       # capa
+                    l = b - x if b - x < .75 else m.r.uniform(.36, .62)
+                    m.caixa("bloco", (x + l / 2, -lado / 2, hm - .01), (l - .014, .38, m.r.uniform(.075, .10)), .018, torto=.02)
+                    x += l
+                for x in (a + L * .36, a + L * .70) if L > 3 else (c,):
+                    m.caixa("bloco", (x, -lado / 2 - .19, 0), (.24, .2, hm * .6), .03)
+                    m.prisma_lado(x, .24, -lado / 2 - .29, -lado / 2 - .12, hm * .6, hm * .6 + .2)
+            for i in range(4):                          # pilar do canto, em fiadas
+                m.caixa("bloco", (-lado / 2, -lado / 2, i * .2), (.46, .46, .2), .03, torto=.04)
+            m.caixa("bloco", (-lado / 2, -lado / 2, .79), (.54, .54, .09), .03)
+    with m.em(1.0, -lado / 2 - .15):
+        m.hera(.5, .66, 200)
     with m.em(xp, -lado / 2, 0):
         m.caixa("pedra", (0, .02, 0), (1.24, .5, 1.12), .03)
         m.caixa("pedra_escura", (0, .02, 0), (1.32, .58, .2), .04)
@@ -805,11 +972,21 @@ def palacio_1():
             m.seteira(.36)
     m.cipreste(1.75, -1.75, 1.2, .22)
     m.cipreste(1.95, -.35, .95, .17)
-    m.arbusto(1.05, -1.8, .26, flores=9)
     m.arbusto(1.9, -1.1, .22, flores=6)
     m.barril(.85, -.9)
     m.barril(1.1, -.78)
-    capim(m, 4.3, 170, mat="patio")
+    with m.em(.95, -1.72, 0, 20):                # poço
+        for i in range(9):
+            with m.em(rot=40 * i):
+                for k in range(2):
+                    m.caixa("bloco", (.25, 0, k * .16), (.13, .19, .16), .02)
+        m.cil("escuro", (0, 0, .2), .19, .19, .02, 12)
+        for x in (-.27, .27):
+            m.viga("madeira", (x, 0, .2), (x, 0, .85), .06)
+        m.viga("madeira", (-.36, 0, .85), (.36, 0, .85), .07)
+        m.cil("madeira_clara", (0, 0, .52), .06, .075, .12, 10)
+        m.viga("palha", (0, 0, .6), (0, 0, .85), .015)
+    capim(m, 4.3, 190, lambda x, y: -1.1 < x < .5 and y < -1.2, "patio")
     return m
 
 
@@ -839,7 +1016,7 @@ def casa_portao(m, y, w=1.7, h=2.2, alt_portao=1.3):
 
 def palacio_2():
     """Castelo com torre de menagem ameada saindo de um grande telhado azul de quatro águas, muro e torres de canto de topo plano."""
-    m = Malha(22)
+    m = MalhaGasta(22)
     s = 2.25
     m.caixa("terra", (0, 0, -.02), (5.95, 5.95, .05), .02)
     m.meio_fio(5.88, vao=(-.8, .8))
@@ -883,15 +1060,31 @@ def palacio_2():
         m.torre_q(T, HT)
         for rot in (0, 90):
             with m.em(rot=rot):
+                with m.em(0, -L / 2):
+                    m.saltos(L - .3, .4, H - .2, livre=lambda x, z: min(abs(abs(x) - .4), abs(abs(x) - 1.2)) < .34)
                 for x in (-.6, 0, .6):
                     with m.em(x, -T / 2, 3.6):
                         m.janela(.24, .5)
                 m.caixa("bloco", (0, -T / 2 - .03, 3.4), (T + .1, .13, .11), .03)
-        m.caixa("madeira", (.45, -.45, HT + .25), (.3, .3, .2), .03)
+        for rot in (0, 90, 180, 270):            # telhado baixo atrás das ameias, com calha em volta
+            with m.em(rot=rot):
+                q = T / 2 - .24
+                m.telhas("ardosia", (-q, -q, HT + .27), (q, -q, HT + .27), (0, 0, HT + .92), (0, 0, HT + .92), .18, .22)
+                m.cumeeira((q, -q, HT + .31), (0, 0, HT + .96), e=.09)
+        for x, y in ((1.22, 1.22), (-1.25, -.55)):
+            chamine_palacio(m, x, y, H + .3, 3.45 if x > 0 else 3.3)
         with m.em(0, 0, HT + .25):
             m.cil("madeira", (0, 0, 0), .05, .04, .95, 8)
             with m.em(z=.9):
                 m.flamula(.7, 1.15, .5)
+    with m.em(s + .27, .55, 0, 90):              # hera e remendo no muro do lado
+        m.hera(.9, .95, 320)
+    for rot in (0, 90):
+        with m.em(rot=rot):
+            with m.em(0, -s - .26):
+                m.saltos(2 * s - 1, .42, .7, dens=1.6, livre=lambda x, z: rot == 0 and abs(x) < 1.1)
+    with m.em(q - .13, .13 - q - .48):
+        m.hera(.5, 1.15, 260)
     for x, y in ((-.95, -2.62), (.95, -2.62)):
         m.arbusto(x + (.35 if x > 0 else -.35), y, .18, flores=6)
     m.cipreste(2.68, -.85, 1.0, .17)
@@ -902,10 +1095,10 @@ def palacio_2():
 
 def palacio_3():
     """Palácio: torre central alta, naves cruzadas, torres de agulha e pináculos."""
-    m = Malha(33)
+    m = MalhaGasta(33)
     s = 2.2
     m.caixa("terra", (0, 0, -.02), (6.1, 6.1, .05), .02)
-    m.meio_fio(5.95, vao=(-.9, .9), mat="bloco")
+    m.meio_fio(5.95, vao=(-.9, .9))
     lajes(m, -.55, .55, -3.0, -1.0)
     muralha(m, s, .95, contra=2)
     for x, y, r, h, a in ((-s, -s, .5, 1.55, 1.15), (s - .1, .1 - s, .56, 1.2, 0), (s, s, .5, 1.7, 1.2), (-s, s, .5, 1.7, 1.2)):
@@ -960,6 +1153,8 @@ def palacio_3():
         T = 2.55
         with m.em(z=0):
             m.torre_q(T, 4.6)
+            for x, y in ((-.95, 1.62), (1.62, .95)):
+                chamine_palacio(m, x, y, 3.0, 4.75, .32)
             for rot in (0, 90):
                 with m.em(rot=rot):
                     for x in (-.72, 0, .72):
@@ -974,6 +1169,13 @@ def palacio_3():
                         m.agulha(.3, .78, 5.15, 8, bandeira=False, tw=.12, th=.15)
             m.cil("pedra", (0, 0, 4.6), 1.2, 1.2, .62, 8, fase=.5)
             m.agulha(1.6, 2.15, 5.17, 8, fase=.5, bandeira=False)
+            for rot in (0, 90):                  # lucarnas do telhado grande
+                with m.em(rot=rot):
+                    with m.em(0, -.86, 5.62):
+                        with m.em(rot=90):
+                            m.casa(.62, .46, .34, .28, "pedra", "ardosia", .08, .07, tw=.12, th=.13, viga="bloco_ardosia")
+                        with m.em(0, -.31, .07):
+                            m.janela(.16, .26, ponta=.03)
             with m.em(z=7.57):
                 m.flamula(.42, 1.0, .4)
             m.cil("ouro", (0, 0, 5.1), 1.27, 1.27, .09, 8, fase=.5)
@@ -981,6 +1183,14 @@ def palacio_3():
                 with m.em(rot=g):
                     with m.em(0, -1.11, 4.84):
                         m.janela(.2, .24, ponta=.03)
+    for rot in (0, 90):
+        with m.em(rot=rot):
+            with m.em(0, -s - .26):
+                m.saltos(2 * s - 1, .45, .92, dens=1.6, livre=lambda x, z: rot == 0 and abs(x) < 1.1 or rot and abs(abs(x) - 1.15) < .4)
+    with m.em(s + .27, .1, 0, 90):
+        m.hera(.8, 1.1, 320)
+    with m.em(-1.38, -s - .27):
+        m.hera(.35, .95, 200)
     for x, y in ((-1.35, -1.45), (1.3, -1.45)):
         m.cipreste(x, y, 1.45, .22)
     m.cipreste(1.45, .0 - .9, 1.2, .2)
@@ -992,6 +1202,8 @@ def palacio_3():
 
 
 PREDIOS = {"palace-level-1": palacio_1, "palace-level-2": palacio_2, "palace-level-3": palacio_3}
+
+ROUPA = dict.fromkeys(PREDIOS, vestir_palacio)      # só na imagem da Cidade
 
 ESCALA = {"palace-level-1": 1.07, "palace-level-2": .98, "palace-level-3": .93}
 
@@ -1303,7 +1515,8 @@ def gravar(a, caminho):
 
 
 def render_predio(nome, a):
-    return render_alfa(nome, a, PREDIOS[nome], (a.res, a.res), CELULA, BASE, -45, ESCALA.get(nome, 1))
+    modelo = (lambda: ROUPA[nome](PREDIOS[nome]())) if nome in ROUPA else PREDIOS[nome]
+    return render_alfa(nome, a, modelo, (a.res, a.res), CELULA, BASE, -45, ESCALA.get(nome, 1))
 
 
 def suave(t):

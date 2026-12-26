@@ -1,14 +1,14 @@
 # marketplace-level-2.png
 
-Praça com pavilhão quadrado mais alto no meio e duas barracas, de fruta e de tecido, todos de cobertura listrada.
+Praça de feira com uma tenda quadrada alta de lona listrada no meio, balcões de fruta em volta e duas barracas.
 
 - **Origem:** modelo e materiais procedurais, sem imagem gerada por IA, sem malha nem textura de terceiros
-- **Script:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `169c11a5b90eaa02`), `CastleRoyale/tools/blender/predios/marketplace.py` (SHA-256 começa em `096497bade315196`)
-- **Commit:** `3baf2b6`
-- **Blender:** 5.2.1 LTS, Cycles na GPU, denoise OpenImageDenoise
-- **Data:** 2026-12-25
-- **Parâmetros:** `marketplace-level-2 --res 512 --super 2 --amostras 24 --saida PASTA`
+- **Script:** `CastleRoyale/tools/blender/castelo.py` (SHA-256 começa em `8b4dc0b7457411eb`), `CastleRoyale/tools/blender/predios/marketplace.py` (SHA-256 começa em `d910028167f7e253`)
+- **Também usa:** materiais de `CastleRoyale/tools/blender/predios/barracks.py` (SHA-256 começa em `9a0b5364108ebfc8`), materiais e peças de `CastleRoyale/tools/blender/predios/tavern.py` (SHA-256 começa em `3882ea70cd47d5d0`) e peça de `CastleRoyale/tools/blender/predios/quarry.py` (SHA-256 começa em `5c68aa2d4549d4b9`)
+- **Commit:** o que adicionou este arquivo
+- **Blender:** 5.2.1 LTS, Cycles na CPU, 4 threads, denoise OpenImageDenoise
+- **Data:** 2026-12-26
+- **Parâmetros:** `marketplace-level-2 --res 512 --super 2 --amostras 24 --cpu --saida PASTA`
 - **Saída:** 512x512 RGBA, renderizado em 1024x1024 e reduzido; sombra no alfa
-- **Tempo do render:** 24.6 s
-- **Pós-processamento:** `tools/blender/montagem.py` regrava o PNG otimizado; acima de 240 KB arredonda a cor para 6 bits por canal, sem mexer no alfa
-- **Sombra:** em 2026-12-26 a sombra projetada passou a se desfazer aos poucos antes da borda, sem render novo: o alfa foi refeito com `esvair` e `suave` de `tools/blender/castelo.py`, sobre a máscara do objeto renderizada com o script indicado acima (1024x1024, 12 amostras, CPU). Os pixels opacos não mudaram
+- **Tempo do render:** 169.0 s
+- **Pós-processamento:** `tools/blender/montagem.py` regrava o PNG otimizado; acima de 240 KB arredonda a cor para 6 bits por canal, sem mexer no alfa; depois, recompressão sem perda com Pillow (`compress_level=9, compress_type=1`)

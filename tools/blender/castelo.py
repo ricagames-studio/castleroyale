@@ -1093,7 +1093,7 @@ def palacio_2():
     return m
 
 
-def palacio_3():
+def palacio_3(coroa=False):
     """Palácio: torre central alta, naves cruzadas, torres de agulha e pináculos."""
     m = MalhaGasta(33)
     s = 2.2
@@ -1131,7 +1131,11 @@ def palacio_3():
             with m.em(rot=rot):
                 with m.em(0, -L):
                     with m.em(0, 0, 1.3):
-                        m.janela(.95, 1.5, ponta=.14)
+                        m.janela(.95, 1.5, ponta=.14, acesa=coroa)
+                    if coroa:
+                        for lado in (-1, 1):
+                            with m.em(lado * .79, -.12):
+                                m.estandarte(.43, 1.46, 2.85)
                     with m.em(0, 0, 3.2):
                         m.janela(.26, .42, ponta=.04)
                     for q in (-1, 1):
@@ -1159,7 +1163,7 @@ def palacio_3():
                 with m.em(rot=rot):
                     for x in (-.72, 0, .72):
                         with m.em(x, -T / 2, 3.68):
-                            m.janela(.3, .66)
+                            m.janela(.3, .66, acesa=coroa)
                     m.caixa("bloco", (0, -T / 2 - .03, 3.5), (T + .08, .12, .1), .03)
             for sx in (-1, 1):
                 for sy in (-1, 1):
@@ -1169,6 +1173,18 @@ def palacio_3():
                         m.agulha(.3, .78, 5.15, 8, bandeira=False, tw=.12, th=.15)
             m.cil("pedra", (0, 0, 4.6), 1.2, 1.2, .62, 8, fase=.5)
             m.agulha(1.6, 2.15, 5.17, 8, fase=.5, bandeira=False)
+            if coroa:
+                for z, r in ((4.61, 1.31), (5.12, 1.34), (5.29, 1.55)):
+                    m.cil("ouro", (0, 0, z), r, r, .09, 8, fase=.5)
+                for i in range(8):
+                    a = math.pi * (i + .5) / 4
+                    m.viga("ouro", (1.62 * math.cos(a), 1.62 * math.sin(a), 5.21),
+                           (0, 0, 7.34), .068)
+                for x in (-1.52, 1.52):
+                    with m.em(x, -.94):
+                        m.torre_r(.45, 3.83)
+                        m.cil("ouro", (0, 0, 3.86), .51, .51, .14, 16)
+                        m.agulha(.64, 1.88, 4.0, 12, bandeira=False)
             for rot in (0, 90):                  # lucarnas do telhado grande
                 with m.em(rot=rot):
                     with m.em(0, -.86, 5.62):
@@ -1201,11 +1217,18 @@ def palacio_3():
     return m
 
 
-PREDIOS = {"palace-level-1": palacio_1, "palace-level-2": palacio_2, "palace-level-3": palacio_3}
+def palacio_coroado():
+    """Palácio com torres de flanco, nervuras douradas no telhado e panos de armas."""
+    return palacio_3(coroa=True)
+
+
+PREDIOS = {"palace-level-1": palacio_1, "palace-level-2": palacio_2, "palace-level-3": palacio_3,
+           "crown-level-3": palacio_coroado}
 
 ROUPA = dict.fromkeys(PREDIOS, vestir_palacio)      # só na imagem da Cidade
 
 ESCALA = {"palace-level-1": 1.07, "palace-level-2": .98, "palace-level-3": .93}
+ESCALA["crown-level-3"] = .93
 
 
 # ------------------------------------------------------------------ materiais

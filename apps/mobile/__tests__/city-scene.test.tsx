@@ -230,7 +230,7 @@ describe('CityScene', () => {
       join(__dirname, '../src/features/city/components/CityScene.tsx'),
       'utf8',
     );
-    expect(sceneSource.match(/city_ground_3d\.jpg/g)).toHaveLength(1);
+    expect(sceneSource.match(/campina\.jpg/g)).toHaveLength(1);
   });
 
   it('keeps every plot at or above the 44pt touch target regardless of visual size', () => {
@@ -965,8 +965,8 @@ describe('CitySlot selection', () => {
     mockScheme = 'dark';
   });
 
-  /** `city_ground_3d.jpg` at 256x256: 95% of it is at or below this luminance. */
-  const LIGHTEST_GROUND = '#787878';
+  /** 95th percentile of campina.jpg at 256x256, Rec. 709 luminance encoded in sRGB. */
+  const LIGHTEST_GROUND = '#7a7a7a';
   const city = buildCity();
   const occupied = city.slots.find((slot) => slot.building !== null)!;
   const empty = city.slots.find((slot) => slot.building === null)!;

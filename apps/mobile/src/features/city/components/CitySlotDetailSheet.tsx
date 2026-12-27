@@ -156,7 +156,7 @@ export function CitySlotDetailSheet({
                   <Image
                     aria-hidden
                     // eslint-disable-next-line @typescript-eslint/no-require-imports
-                    source={require('../../../../assets/city/city_ground_3d.jpg')}
+                    source={require('../../../../assets/city/campina.jpg')}
                     resizeMode="cover"
                     style={{
                       position: 'absolute',

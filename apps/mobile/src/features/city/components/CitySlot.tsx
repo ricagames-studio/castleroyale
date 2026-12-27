@@ -189,7 +189,7 @@ export type CitySlotArtProps = {
  * plate is over every building, also over the ones of the row in front.
  */
 export function CitySlotArt({
-  slot: { building },
+  slot: { building, slot },
   plot: { picture },
   isBuilding = false,
   isSelected = false,
@@ -205,6 +205,18 @@ export function CitySlotArt({
   // rendered level fall back to the category glyph on an empty lot rather than to
   // nothing — the catalogue grows faster than the art does.
   const artwork = building === null ? null : getBuildingAsset(building.code, building.level);
+  // Keep the supplies on the edges and the centre clear even during a refresh.
+  const source = artwork ?? (/[02468]$/.test(slot)
+    ? /[048]$/.test(slot)
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      ? require('../../../../assets/city/patio_poco.png')
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      : require('../../../../assets/city/patio_ciprestes.png')
+    : /[1379]$/.test(slot)
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      ? require('../../../../assets/city/patio_vinha.png')
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      : require('../../../../assets/city/patio_feno.png'));
 
   // The ground is the same art in both themes, and no accent stands off
   // all of it. The kerb of a selected lot gets two strokes: the outer one against
@@ -265,12 +277,10 @@ export function CitySlotArt({
         </>
       )}
 
-      {/* Nothing on an empty lot, not even a plus sign: building there is not
-          available yet. */}
+      {/* Vacant lots have no action marker until construction is available. */}
       <BuildingPicture
         testID="city-slot-art"
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        source={artwork ?? require('../../../../assets/city/lot_empty.png')}
+        source={source}
         isBuilding={isBuilding}
         style={{ width: side, height: side }}
       />

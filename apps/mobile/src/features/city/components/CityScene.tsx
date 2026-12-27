@@ -29,18 +29,25 @@ const FULL_NAME_PICTURE = 0.9;
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const STREETS = {
-  a: require('../../../../assets/city/via_alta.png'),
-  b: require('../../../../assets/city/via_baixa.png'),
+  a: require('../../../../assets/city/basalto_alto.png'),
+  b: require('../../../../assets/city/basalto_baixo.png'),
 };
 const EDGES = {
-  left: require('../../../../assets/city/edge_grove_a.png'),
-  right: require('../../../../assets/city/edge_grove_b.png'),
+  left: require('../../../../assets/city/bosque_oeste.png'),
+  right: require('../../../../assets/city/bosque_leste.png'),
 };
-const PLAZA = require('../../../../assets/city/city_plaza.png');
-const GATE_ROAD = require('../../../../assets/city/city_gate_road.png');
-const WALL = require('../../../../assets/city/city_wall.png');
-const GROVE = require('../../../../assets/city/lot_grove.png');
+const PLAZA = require('../../../../assets/city/alpendres_da_coroa.png');
+const GATE_ROAD = require('../../../../assets/city/alameda_portao.png');
+const WALL = require('../../../../assets/city/galeria_real.png');
+const GROVE = require('../../../../assets/city/bosque_do_vale.png');
+const HONEY = require('../../../../assets/city/encosta_cobre.png');
+const BLOSSOM = require('../../../../assets/city/encosta_marfim.png');
 /* eslint-enable @typescript-eslint/no-require-imports */
+
+// Stagger the orchards across the alternating four- and three-lot rows.
+const ORCHARDS: Partial<Record<number, ImageSourcePropType>> = {
+  1: HONEY, 4: BLOSSOM, 8: HONEY, 10: BLOSSOM, 12: HONEY, 14: BLOSSOM, 17: HONEY,
+};
 
 type PieceProps = { testID: string; source: ImageSourcePropType; rect: Rect };
 
@@ -106,8 +113,10 @@ const District = memo(function District({
   const longRow = index % pair < LOTS_ACROSS;
   const east = Math.floor(index / pair) % 2 === (longRow ? 0 : 1);
   const conifers = vacant && index % 3 === 0;
-  const narrow = conifers || (!vacant && index % 3 === 1);
-  const extent = side * (vacant ? 0.96 : narrow ? 0.9 : 0.68 + (index % 3) * 0.07);
+  const orchard = ORCHARDS[index];
+  const narrow = !orchard && (conifers || (!vacant && index % 3 === 1));
+  const extent = side * (orchard ? (vacant ? 1.18 : 1.02) :
+    vacant ? 0.96 : narrow ? 0.9 : 0.68 + (index % 3) * 0.07);
   const diameter = side * (longRow ? 1.16 : 1.08);
   const width = narrow ? extent / 2 : extent;
   return (
@@ -126,7 +135,7 @@ const District = memo(function District({
       )}
       <Piece
         testID="district-garden"
-        source={conifers ? EDGES.right : narrow ? EDGES.left : GROVE}
+        source={orchard ?? (conifers ? EDGES.right : narrow ? EDGES.left : GROVE)}
         rect={{
           left: x + (east ? 1 : -1) * (vacant ? 0.25 : 0.41) * side - width / 2,
           top: y - side * (vacant ? 0.12 : 0.055) - extent * 0.76,
@@ -335,7 +344,7 @@ export function CityScene({ city, receivedAt, notice, isRefreshing, isInView = t
           <Image
             testID="city-ground"
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            source={require('../../../../assets/city/city_ground_3d.jpg')}
+            source={require('../../../../assets/city/campina.jpg')}
             resizeMode="cover"
             style={styles.groundArt}
           />
@@ -381,10 +390,10 @@ export function CityScene({ city, receivedAt, notice, isRefreshing, isInView = t
               {layout.plots.length > 0 &&
                 [
                   { x: 0.085, size: 0.63, source: EDGES.left, aspect: 0.5 },
-                  { x: 0.237, size: 1.14, source: GROVE, aspect: 1 },
+                  { x: 0.237, size: 1.24, source: HONEY, aspect: 1 },
                   { x: 0.313, size: 0.79, source: EDGES.left, aspect: 0.5 },
                   { x: 0.696, size: 0.96, source: EDGES.right, aspect: 0.5 },
-                  { x: 0.77, size: 0.89, source: GROVE, aspect: 1 },
+                  { x: 0.77, size: 1.08, source: BLOSSOM, aspect: 1 },
                   { x: 0.944, size: 0.81, source: EDGES.left, aspect: 0.5 },
                 ].map(({ x, size, source, aspect }) => {
                   const height = layout.wall.height * size;

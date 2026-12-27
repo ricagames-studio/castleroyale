@@ -15,7 +15,7 @@ const BUILDING_ASSETS: Record<string, Record<number, ImageSourcePropType>> = {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     2: require('../../../assets/city/buildings/palace-level-2.png'),
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    3: require('../../../assets/city/buildings/palace-level-3.png'),
+    3: require('../../../assets/city/buildings/crown-level-3.png'),
   },
   farm: {
     // eslint-disable-next-line @typescript-eslint/no-require-imports

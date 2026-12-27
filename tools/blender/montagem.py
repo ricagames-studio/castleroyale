@@ -259,7 +259,7 @@ def main():
         conferir(img, a.pasta)
     elif a.modo == "pecas":
         cheias = [n for n in ("lot_empty", "lot_grove", "edge_grove_a", "edge_grove_b") if (a.pasta / f"{n}.png").exists()]
-        planas = [n for n in ("city_street_a", "city_street_b", "city_gate_road", "city_plaza", "city_wall") if (a.pasta / f"{n}.png").exists()]
+        planas = [n for n in ("city_street_a", "city_street_b", "city_gate_road", "city_plaza", "city_wall", "baluarte", "adro") if (a.pasta / f"{n}.png").exists()]
         for n in cheias:
             otimizar(a.pasta / f"{n}.png")
         for n in planas:                     # grandes demais para cor cheia: 256 cores RGBA
